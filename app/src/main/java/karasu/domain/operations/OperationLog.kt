@@ -1,5 +1,6 @@
 package karasu.domain.operations
 
+import karasu.domain.extension.repo.normalizeRepoUrl
 import karasu.domain.suwayomi.ServerPreferences
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.Serializable
@@ -111,8 +112,11 @@ class OperationLog(
         synchronized(lock) { save(load().filterNot { it.id in ids }) }
     }
 
-    /** The most recent operation this device recorded on the thing, or null. */
-    fun lastOp(entity: String, name: String): LocalOp? = all().filter { it.entity == entity && it.name == name }.maxByOrNull { it.ts }
+    /** The most recent operation this device recorded on the thing, or null. A repository counts under any spelling of its address. */
+    fun lastOp(entity: String, name: String): LocalOp? = all().filter { op ->
+        op.entity == entity &&
+            (op.name == name || (entity == OpEntity.EXTENSION_REPO && op.name?.let(::normalizeRepoUrl) == name))
+    }.maxByOrNull { it.ts }
 
     /** When this device last did something to the thing, or null if nothing is on record. */
     fun latest(
