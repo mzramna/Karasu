@@ -2,13 +2,16 @@ package eu.kanade.tachiyomi.appwidget
 
 import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import co.touchlab.kermit.Logger
 
 class TachiyomiWidgetManager {
 
     suspend fun Context.init() {
-        val manager = GlanceAppWidgetManager(this)
-        if (manager.getGlanceIds(UpdatesGridGlanceWidget::class.java).isNotEmpty()) {
-            UpdatesGridGlanceWidget().loadData()
+        ignoringSecurityException {
+            val manager = GlanceAppWidgetManager(this)
+            if (manager.getGlanceIds(UpdatesGridGlanceWidget::class.java).isNotEmpty()) {
+                UpdatesGridGlanceWidget().loadData()
+            }
         }
         refreshReleases()
     }
@@ -21,9 +24,20 @@ class TachiyomiWidgetManager {
      * one that is a few seconds late.
      */
     suspend fun Context.refreshReleases() {
-        val manager = GlanceAppWidgetManager(this)
-        if (manager.getGlanceIds(ReleasesGlanceWidget::class.java).isNotEmpty()) {
-            ReleasesGlanceWidget().loadData()
+        ignoringSecurityException {
+            val manager = GlanceAppWidgetManager(this)
+            if (manager.getGlanceIds(ReleasesGlanceWidget::class.java).isNotEmpty()) {
+                ReleasesGlanceWidget().loadData()
+            }
+        }
+    }
+
+    /** A widget that cannot be redrawn must never take the app down with it. */
+    private inline fun ignoringSecurityException(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: SecurityException) {
+            Logger.e(e) { "Unable to refresh a home screen widget" }
         }
     }
 }
