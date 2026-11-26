@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hippo.unifile.UniFile
 import dev.icerock.moko.resources.compose.stringResource
@@ -34,10 +35,12 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreatorJob
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
+import eu.kanade.tachiyomi.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.util.system.toast
 import karasu.data.suwayomi.ServerBackupTransfer
 import karasu.data.suwayomi.ServerSyncApi
 import karasu.domain.DialogHostState
+import karasu.domain.koreader.models.RemoteBackupInfo
 import karasu.domain.suwayomi.ServerPreferences
 import karasu.domain.suwayomi.models.BackupInfo
 import kotlin.coroutines.resume
@@ -272,4 +275,56 @@ private fun describe(context: Context, backup: BackupInfo): String {
     } else {
         context.getString(MR.strings.suwayomi_backup_item_device, device, age, size)
     }
+}
+
+suspend fun DialogHostState.awaitSelectRemoteBackup(
+    context: Context,
+    backups: List<RemoteBackupInfo>,
+): RemoteBackupInfo? = dialog { cont ->
+    AlertDialog(
+        onDismissRequest = { if (cont.isActive) cont.resume(null) },
+        confirmButton = {
+            TextButton(onClick = { if (cont.isActive) cont.resume(null) }) {
+                Text(text = stringResource(MR.strings.cancel))
+            }
+        },
+        title = { Text(text = stringResource(MR.strings.yata_backup_restore)) },
+        text = {
+            val state = rememberLazyListState()
+            LazyColumn(state = state) {
+                items(backups, key = { it.id }) { backup ->
+                    val displayName = backup.name.ifBlank { backup.id }
+                    val sizeText = Formatter.formatFileSize(context, backup.size)
+                    val createdAtMs = when {
+                        backup.createdAt <= 0L -> 0L
+                        backup.createdAt < 100_000_000_000L -> backup.createdAt * 1000L
+                        else -> backup.createdAt
+                    }
+                    val dateText = if (createdAtMs > 0L) relativeTimeSpanString(createdAtMs) else null
+                    val metaText = listOfNotNull(sizeText, dateText).joinToString(" · ")
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (cont.isActive) cont.resume(backup)
+                            }
+                            .padding(vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = metaText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }

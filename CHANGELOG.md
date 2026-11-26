@@ -18,6 +18,33 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Chapters the Suwayomi server has already downloaded can be copied from it instead of the source
 - Backups can also be sent to the Suwayomi server when created, and restored from it
 
+## [1.14.2]
+
+### Additions
+- Bidirectional **Tracking & Tracker Account sync** with Yatagarasu Companion: syncs per-manga tracking records (MyAnimeList, AniList, Kitsu, MangaUpdates, etc.) and logged-in tracker sessions across devices and Suwayomi
+
+## [1.14.1]
+
+### Additions
+- Sync manga cover URLs (`thumbnailUrl`) bidirectionally with Yatagarasu/Suwayomi so newly synced library entries display covers immediately before a manual refresh
+- Show active **Visual Translate** mode alongside Suwayomi and LLM Translate in *Settings → Yatagarasu → Test connection*
+- Live WorkManager progress indicator (`Syncing…`) and detailed library sync summary on *Sync now* in *Settings → Yatagarasu*, plus full Brazilian Portuguese (`pt-rBR`) localization for Yatagarasu Companion settings
+
+### Fixes
+- Fix manual *Sync now* being silently ignored on mobile data when *Only sync over Wi-Fi* is enabled or when a previous sync attempt was waiting in WorkManager retry backoff (`ExistingWorkPolicy.REPLACE` + `NetworkType.CONNECTED` for manual runs, capped retries)
+- Fix wake-on-request reverse proxies (`HTTP 502/503/504/521–524` and container boot timeouts) failing immediately instead of waiting for Yatagarasu to finish waking up, and replace raw HTML error dumps with clean `<title>` status messages
+- Fix library sync summary always showing *"nothing to do"* when no manga are marked for the KOReader shelf, and ensure shelf and library sync run independently so a failure in one does not skip the other
+
+## [1.14.0]
+
+### Additions
+- Unified **Yatagarasu Companion v2** integration in *Settings → Yatagarasu* with Dual-Origin connectivity (LAN primary URL + automatic Tailscale/VPN fallback) and live route/latency/capability test
+- Bidirectional library sync (Karasu ↔ Yatagarasu ↔ Suwayomi): categories, new manga, remote removals, chapter read/bookmark/page progress, merged sources, extension repos, and automatic sync on closing the reader
+- Smart CBZ downloader: streams chapters already downloaded on Yatagarasu/Suwayomi over LAN (with optional server-side acquisition via Suwayomi/FlareSolverr) and transparent web fallback
+- New **Yatagarasu (companion server)** translation engine + shared chapter translation (`<chapter>.json`) and series glossary (`SeriesNotes`) cache across devices
+- Remote `.tachibk` cloud backups: upload latest backup, automatic upload of scheduled backups, and direct restore from Yatagarasu in *Settings → Data and storage*
+- Assisted installation of missing extensions reported by the companion server
+
 ## [1.13.1]
 
 ### Additions
