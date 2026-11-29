@@ -191,6 +191,15 @@ depois da remoção, dois aparelhos, repositório que o servidor não consegue l
 servidor real (H2 e PostgreSQL) em `scripts/live-sync-test.sh`; os repositórios dos testes vêm de um `RepoHost` local, que o
 servidor consulta na mesma máquina.
 
+## Testar o app com um Suwayomi simulado
+
+`scripts/fake-suwayomi` é um servidor falso, com dados fixos (3 obras, capítulos lidos, categorias), que fala só o que o app usa
+para sincronizar. Serve para testar o app sem depender do Suwayomi de verdade: o teste passa quando os dados padronizados
+chegam ao app e quando o que o app faz (categoria nova, obra dentro dela, capítulo lido) chega ao servidor. Roda de duas formas,
+as duas no workflow `CI Emulator`: o código de sincronização do app na JVM (`FakeSuwayomiStandardDatasetTest`) e o app de
+verdade num emulador Android com KVM (`StandardDatasetEmulatorTest`, em `app/src/androidTest`). Detalhes em
+`scripts/fake-suwayomi/README.md`.
+
 ## Confirmar remoções
 
 Por padrão (opção **Confirmar remoções**, ligada) uma sincronização que **removeria** algo não o faz: ela anota o que
