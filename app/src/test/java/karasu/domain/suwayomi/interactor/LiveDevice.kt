@@ -405,6 +405,26 @@ class LiveDevice(
         return categories.filter { it.id?.toLong() in ids }.mapTo(mutableSetOf()) { it.name }
     }
 
+    // --- by url: for works that were imported from the server rather than seeded here
+
+    fun mangaByUrl(url: String): Manga = mangas.first { it.url == url }
+
+    fun chaptersByUrl(mangaUrl: String): List<Chapter> = chapters.getValue(mangaByUrl(mangaUrl).id!!).toList()
+
+    fun categoryNamesOfUrl(mangaUrl: String): Set<String> {
+        val ids = links[mangaByUrl(mangaUrl).id!!].orEmpty()
+        return categories.filter { it.id?.toLong() in ids }.mapTo(mutableSetOf()) { it.name }
+    }
+
+    fun setCategoriesByUrl(mangaUrl: String, vararg names: String) = runBlocking {
+        setMangaCategories.await(mangaByUrl(mangaUrl).id!!, names.map { name -> categories.first { it.name == name }.id!!.toLong() })
+    }
+
+    fun readByUrl(mangaUrl: String, chapterUrl: String, page: Int, read: Boolean = true) = runBlocking {
+        val chapter = chaptersByUrl(mangaUrl).first { it.url == chapterUrl }
+        updateChapter.awaitAll(listOf(ChapterUpdate(id = chapter.id!!, read = read, lastPageRead = page.toLong())))
+    }
+
     // --- reading
     fun read(n: Int, k: Int, page: Int, read: Boolean = true) = runBlocking {
         updateChapter.awaitAll(listOf(ChapterUpdate(id = chapter(n, k).id!!, read = read, lastPageRead = page.toLong())))

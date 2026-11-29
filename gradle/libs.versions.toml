@@ -74,6 +74,7 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 # The JVM build of Conscrypt: the app uses the Android one, which has no native library for the test JVM.
 conscrypt-jvm = { module = "org.conscrypt:conscrypt-openjdk-uber", version = "2.5.2" }
 junit-android = { module = "androidx.test.ext:junit", version = "1.2.1" }
+androidx-test-runner = { module = "androidx.test:runner", version = "1.6.2" }
 mockk = { module = "io.mockk:mockk", version = "1.14.2" }
 
 moko-resources = { module = "dev.icerock.moko:resources", version.ref = "moko" }
@@ -133,6 +134,6 @@ logging = [ "kermit" ]
 #sqlite = [ "sqlite", "sqlite-ktx" ]
 sqlite = [ "sqlite-ktx" ]
 test = [ "junit-api", "kotest-assertions", "mockk" ]
-test-android = [ "junit-android" ]
+test-android = [ "junit-android", "androidx-test-runner" ]
 test-runtime = [ "junit-engine" ]
 voyager = ["voyager-navigator", "voyager-transitions", "voyager-screenmodel"]
