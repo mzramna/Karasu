@@ -699,8 +699,8 @@ class SyncSuwayomiServer(
 
     /**
      * Installed extensions are the union of both sides; uninstalls are not carried over. The server installs what the app
-     * has, and the app installs what the server has. An extension the server installed is trusted here once the app loads
-     * it, which is on the sync after the install.
+     * has, and the app installs what the server has. Trust is never granted here: the server only names a package, and any
+     * APK can carry that name. A repository's signing key is what trusts its extensions.
      *
      * Only what is needed is asked of the server: the short list of what it has installed, and then just the extensions
      * this device has installed that are not on that list. One extension that cannot be installed (not in the server's
@@ -735,10 +735,6 @@ class SyncSuwayomiServer(
             val infos = installable().map { ExtensionManager.ExtensionInfo(it) }
             if (infos.isNotEmpty()) ExtensionInstallerJob.startJob(app, infos)
         }
-
-        extensionManager.untrustedExtensionsFlow.value
-            .filter { it.pkgName in remoteInstalled }
-            .forEach { extensionManager.trust(it.pkgName, it.versionCode, it.signatureHash) }
     }
 
     // region extension repositories

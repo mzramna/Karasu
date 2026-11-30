@@ -150,7 +150,7 @@ class SyncSuwayomiServerTest {
     }
 
     @Test
-    fun `an extension the server installed is trusted once the app has loaded it`() = runBlocking {
+    fun `an untrusted extension stays untrusted even if the server has one of the same name`() = runBlocking {
         val mango = "eu.kanade.tachiyomi.extension.all.mango"
         coEvery { api.installedExtensions() } returns setOf(mango)
         val untrusted = mockk<Extension.Untrusted>(relaxed = true)
@@ -161,8 +161,7 @@ class SyncSuwayomiServerTest {
 
         sync().await()
 
-        coVerify { extensionManager.trust(mango, 7L, "hash") }
-        coVerify(exactly = 0) { api.installExtension(any()) }
+        coVerify(exactly = 0) { extensionManager.trust(any(), any(), any()) }
     }
 
     private fun serverLibrary(vararg remote: RemoteManga) {

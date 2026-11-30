@@ -236,8 +236,9 @@ Maven Central, aponte `ROBOLECTRIC_REPO_URL` para um espelho (`.../maven2`).
 
 As extensões instaladas são a **união** dos dois lados; desinstalar nunca se propaga. O que o app tem e o servidor não é
 instalado no servidor (se os repositórios do servidor a oferecem); o que o servidor tem e o app não é instalado no app pelo
-instalador do próprio app (o Android ainda pede a confirmação de cada instalação). Uma extensão que o servidor instalou é
-**confiada** no app quando o app a carrega, o que só acontece na sincronização seguinte à instalação.
+instalador do próprio app (o Android ainda pede a confirmação de cada instalação). A sincronização não confia em extensão nenhuma: o servidor só informa o nome do pacote, que qualquer APK pode
+usar. Extensões de um repositório cadastrado são confiadas pela impressão digital da chave dele; as demais o
+usuário confia manualmente.
 
 Só se pergunta ao servidor o necessário: a lista curta do que ele tem instalado (`extensions(condition: {isInstalled: true})`)
 e, só para o que o app tem e o servidor não, quais o servidor conhece (`extensions(filter: {pkgName: {in: [...]}})`), em vez
