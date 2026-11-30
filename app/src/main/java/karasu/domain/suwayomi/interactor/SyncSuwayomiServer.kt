@@ -890,14 +890,16 @@ class SyncSuwayomiServer(
         // A pair that left this device's library since the last sync was taken out on purpose: take
         // it out of the server's library too, before the walk below could bring it back.
         val lastLibrary = loadLibrarySnapshot()
-        // Works whose removal is waiting for approval: they stay in the snapshot, and the walk below must not bring them back.
+        // Works taken out here that stay on the server (option off, or waiting for approval): they stay in the snapshot, and the walk below must not bring them back.
         val heldWorks = mutableSetOf<String>()
         if (lastLibrary != null && local.isNotEmpty()) {
             for (key in lastLibrary) {
                 if (key in local) continue
                 val sourceId = key.substringBefore('|').toLongOrNull() ?: continue
                 val onServer = api.lookupManga(sourceId, key.substringAfter('|')) ?: continue
-                if (allowRemoval(RemovalKind.LIBRARY_WORK, RemovalSide.SERVER, "library-server:$key", key.substringAfter('|'))) {
+                // shortcut: with the option off the work is remembered as taken out here, so the walk does not bring it
+                // back; it stays remembered even if added again on the server, until the user adds it back here.
+                if (preferences.pushLocalDeletions().get() && allowRemoval(RemovalKind.LIBRARY_WORK, RemovalSide.SERVER, "library-server:$key", key.substringAfter('|'))) {
                     api.removeFromLibrary(onServer.mangaId)
                 } else {
                     heldWorks += key

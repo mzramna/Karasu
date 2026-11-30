@@ -123,6 +123,11 @@ Secrets: usa os mesmos do `build_push.yml` (`SIGNING_KEY`, `ALIAS`, `KEY_STORE_P
 Opcional: `SYNC_PAT` (token com escopos `repo` e `workflow`), necessário apenas se o upstream alterar
 arquivos em `.github/workflows`, que o `GITHUB_TOKEN` não pode enviar.
 
+## Tirar obras da biblioteca
+
+Tirar uma obra da biblioteca do app só a remove da biblioteca do servidor com *enviar exclusões locais* ligado (desligado
+por padrão). Desligado, ela continua no servidor e o sync não a traz de volta para este aparelho.
+
 ## Progresso de leitura: lido e não lido
 
 O estado lido é comparado com o último estado combinado entre os dois lados (merge de 3 vias), então **marcar como não

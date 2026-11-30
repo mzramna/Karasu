@@ -147,7 +147,7 @@ class ServerPreferences(private val preferenceStore: PreferenceStore) {
 
     /** Forgets what was agreed on, so the next sync reconciles by state alone and removes nothing (see `resetRequired`). */
     fun clearAgreedState() {
-        listOf(mergedSnapshot(), extensionRepoSnapshot(), categoryLinksSnapshot(), progressSnapshot(), historySnapshot(), librarySnapshot())
+        listOf(mergedSnapshot(), extensionRepoSnapshot(), categoryLinksSnapshot(), progressSnapshot(), historySnapshot(), librarySnapshot(), downloadedSnapshot())
             .forEach { it.set("") }
     }
 

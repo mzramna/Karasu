@@ -355,6 +355,7 @@ class SyncSuwayomiServerTest {
     @Test
     fun `a manga taken out of the app's library leaves the server's library too`() = runBlocking {
         // Last sync the library held /m and /gone; now only /m is a favourite here.
+        preferences.pushLocalDeletions().set(true)
         preferences.syncProgress().set(true)
         preferences.librarySnapshot().set("[\"3|/m\",\"3|/gone\"]")
         coEvery { api.lookupManga(3L, "/gone") } returns MangaLookup(mangaId = 44L)
@@ -728,6 +729,7 @@ class SyncSuwayomiServerTest {
 
     @Test
     fun `a work taken out of the library stays on the server until the user approves it`() = runBlocking {
+        preferences.pushLocalDeletions().set(true)
         preferences.syncProgress().set(true)
         preferences.librarySnapshot().set("[\"3|/m\",\"3|/gone\"]")
         coEvery { api.lookupManga(3L, "/gone") } returns MangaLookup(mangaId = 44L)
@@ -843,5 +845,30 @@ class SyncSuwayomiServerTest {
         assertThrows(java.io.IOException::class.java) { runBlocking { sync().await() } }
 
         assertEquals(5L, preferences.lastOperationSeq().get())
+    }
+
+
+    @Test
+    fun `without the push option a work taken out of the library stays on the server and does not come back`() = runBlocking {
+        preferences.syncProgress().set(true)
+        preferences.librarySnapshot().set("[\"3|/m\",\"3|/gone\"]")
+        coEvery { api.lookupManga(3L, "/gone") } returns MangaLookup(mangaId = 44L)
+        coEvery { getManga.awaitByUrlAndSource("/gone", 3L) } returns null
+        serverLibrary(RemoteManga(44, "3", "/gone", emptySet(), emptyList()))
+
+        sync().await()
+
+        coVerify(exactly = 0) { api.removeFromLibrary(any()) }
+        coVerify(exactly = 0) { insertManga.await(any()) }
+        assertTrue(preferences.librarySnapshot().get().contains("/gone"))
+    }
+
+    @Test
+    fun `clearing the agreed state forgets which chapters were downloaded`() {
+        preferences.downloadedSnapshot().set("""{"3|/m":["/c1"]}""")
+
+        preferences.clearAgreedState()
+
+        assertEquals("", preferences.downloadedSnapshot().get())
     }
 }
