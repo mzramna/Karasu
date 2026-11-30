@@ -120,4 +120,22 @@ class RemovalConfirmationTest {
         assertEquals(5, groups.first().count)
         assertEquals(listOf("label of d1", "label of d2"), groups.first().examples)
     }
+
+
+    @Test
+    fun `an approval given while a sync runs is still there for the next one`() {
+        confirmation.recordRun(held(removal("a")))
+        val running = RemovalConfirmation(preferences)
+        running.approvedForNextRun() // nothing approved yet
+
+        confirmation.approve()
+        running.recordRun(held(removal("a")))
+
+        assertEquals(setOf("a"), RemovalConfirmation(preferences).approvedForNextRun())
+        assertFalse(confirmation.needsAnswer(), "not asked about again")
+
+        confirmation.decline() // "not now" after all
+
+        assertEquals(emptySet<String>(), RemovalConfirmation(preferences).approvedForNextRun())
+    }
 }

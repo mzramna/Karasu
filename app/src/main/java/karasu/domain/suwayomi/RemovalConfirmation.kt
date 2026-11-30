@@ -21,9 +21,16 @@ class RemovalConfirmation(private val preferences: ServerPreferences) {
     private val removals = ListSerializer(PlannedRemoval.serializer())
     private val keys = SetSerializer(String.serializer())
 
+    /** What this instance's run was handed, so [recordRun] spends that and not an approval given while it ran. */
+    private var used: Set<String> = emptySet()
+
     /** What the next sync may remove: everything when confirmation is off, otherwise only what the user approved. */
     fun approvedForNextRun(): Set<String>? {
-        if (!preferences.confirmRemovals().get()) return null
+        used = approved() // spent by the run even when the question is off
+        return if (preferences.confirmRemovals().get()) used else null
+    }
+
+    private fun approved(): Set<String> {
         val raw = preferences.approvedRemovals().get()
         if (raw.isBlank()) return emptySet()
         return try {
@@ -35,7 +42,7 @@ class RemovalConfirmation(private val preferences: ServerPreferences) {
 
     /** Called when a sync has run to the end: what it held becomes the pending list, and the approval it used is spent. */
     fun recordRun(summary: SyncSuwayomiServer.Summary) {
-        preferences.approvedRemovals().set("")
+        save(approved() - used)
         val held = summary.heldRemovals
         if (held.isEmpty()) {
             preferences.pendingRemovals().set("")
@@ -58,7 +65,9 @@ class RemovalConfirmation(private val preferences: ServerPreferences) {
     /** True when there is a list the user has not answered: nothing pending, or the same list already declined, is not. */
     fun needsAnswer(): Boolean {
         val list = pending()
-        return list.isNotEmpty() && fingerprint(list) != preferences.declinedRemovals().get()
+        // Approved while a sync ran: still pending until the next one does them, and already answered.
+        return list.isNotEmpty() && !approved().containsAll(list.map { it.key }) &&
+            fingerprint(list) != preferences.declinedRemovals().get()
     }
 
     /** "Remove": the next sync may do exactly the pending removals. */
@@ -72,7 +81,13 @@ class RemovalConfirmation(private val preferences: ServerPreferences) {
     /** "Not now": the list stays pending (nothing is removed) but is not asked about again unless it changes. */
     fun decline() {
         val list = pending()
-        if (list.isNotEmpty()) preferences.declinedRemovals().set(fingerprint(list))
+        if (list.isEmpty()) return
+        preferences.declinedRemovals().set(fingerprint(list))
+        save(approved() - list.mapTo(mutableSetOf()) { it.key })
+    }
+
+    private fun save(approved: Set<String>) {
+        preferences.approvedRemovals().set(if (approved.isEmpty()) "" else json.encodeToString(keys, approved))
     }
 
     private fun fingerprint(list: List<PlannedRemoval>): String =
