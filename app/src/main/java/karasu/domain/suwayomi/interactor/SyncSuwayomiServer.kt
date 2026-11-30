@@ -1239,9 +1239,10 @@ class SyncSuwayomiServer(
             val localState = Progress(chapter.read, chapter.last_page_read)
             val remoteState = remoteChapter.toProgress()
             val baseState = base[chapter.url]?.let { SyncMath.unpackProgress(it) } ?: Progress(false, 0)
-            // Both moved it: the log says whose change was made last. Without an answer, the older
-            // rule decides (read on either side is read, the farther page wins).
-            val conflict = localState != baseState && remoteState != baseState && localState != remoteState
+            // Both moved it and one of them unmarked "read": the log says whose change was made last. Otherwise, and
+            // without an answer, the older rule decides (read on either side is read, the farther page wins).
+            val unmarked = baseState.read && (!localState.read || !remoteState.read)
+            val conflict = unmarked && localState != baseState && remoteState != baseState && localState != remoteState
             val side = if (conflict) winner(progressKey(manga, chapter.url), operations.latest(OpEntity.PROGRESS, chapterId = chapterId)) else null
             val merged = when (side) {
                 Side.LOCAL -> localState

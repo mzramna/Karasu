@@ -814,4 +814,22 @@ class SyncSuwayomiServerTest {
 
         assertEquals(1, peak.get())
     }
+
+
+    @Test
+    fun `a newer local operation does not move the page back when nobody unmarked the chapter`() = runBlocking {
+        preferences.syncProgress().set(true)
+        coEvery { getChapter.awaitAllRaw(1L, false) } returns listOf(chapter(10, "/c1", page = 2))
+        serverLibrary(RemoteManga(7, "3", "/m", emptySet(), listOf(RemoteChapter(70, "/c1", lastPageRead = 7))))
+        coEvery { api.operations(any(), any(), any()) } returns OperationsPage(
+            lastSeq = 1, serverTime = operations.now(), minSeq = 1,
+            operations = listOf(ServerOperation("1", "other", 1, OpEntity.PROGRESS, "progress:3|/m|/c1", OpAction.SET)),
+        )
+        operations.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 10)
+
+        sync().await()
+
+        coVerify { updateChapter.awaitAll(listOf(ChapterUpdate(id = 10, lastPageRead = 7))) }
+        coVerify(exactly = 0) { api.updateChapters(any()) }
+    }
 }

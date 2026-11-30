@@ -18,6 +18,8 @@ import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.manga.MangaUtil
 import eu.kanade.tachiyomi.util.system.launchNow
 import kotlin.math.max
+import kotlinx.coroutines.withContext
+import karasu.domain.operations.SyncOrigin
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import karasu.data.DatabaseHandler
@@ -59,7 +61,8 @@ class MangaBackupRestorer(
         backupCategories: List<BackupCategory>,
         onComplete: (Manga) -> Unit,
         onError: (Manga, Throwable) -> Unit,
-    ) {
+        // What a backup writes is old state coming back, not something the user just did: it is not logged for the sync.
+    ) = withContext(SyncOrigin()) {
         val manga = backupManga.getMangaImpl()
         val chapters = backupManga.getChaptersImpl()
         val categories = backupManga.categories
