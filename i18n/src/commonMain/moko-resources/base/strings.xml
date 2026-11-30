@@ -911,7 +911,7 @@
     <string name="koreader">Yatagarasu</string>
     <string name="koreader_summary">Sync library, CBZ downloads, translation &amp; KOReader via Yatagarasu</string>
     <string name="koreader_use_suwayomi">Use the Suwayomi server</string>
-    <string name="koreader_use_suwayomi_summary">Keep the shelf on the server set up in Suwayomi sync: its address, login and fallback address are used. The shelf address and key below are ignored</string>
+    <string name="koreader_use_suwayomi_summary">Keep the shelf on the server set up in Suwayomi sync: its address, login and fallback address are used. The shelf address and key below are ignored. Use only one device per shelf</string>
     <string name="yata_connection_section">Connection</string>
     <string name="koreader_server_url">Yatagarasu address (LAN)</string>
     <string name="koreader_server_url_hint">http://192.168.1.10:3080</string>

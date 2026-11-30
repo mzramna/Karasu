@@ -222,3 +222,6 @@ plugin must send that login too:
 
 Sending an id that is already on the shelf replaces the file and clears its read flag. The server does not mark
 the chapter read in Suwayomi: the app does, through the progress sync, once it sees `read: true` on the shelf.
+
+**Use one device per shelf.** `chapterId` is each device's local row id (see [Identity](#identity-and-why-chapterurl-is-in-the-payload)),
+so two devices sending to the same server overwrite and prune each other's entries.
