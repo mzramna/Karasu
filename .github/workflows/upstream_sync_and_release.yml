@@ -80,7 +80,8 @@ jobs:
             exit 0
           fi
 
-          if ! git merge --no-edit -m "Merge ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} into master [skip ci]" "upstream/${UPSTREAM_BRANCH}"; then
+          if ! git merge --no-ff --no-edit \
+            -m "Merge ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} into master [skip ci]" "upstream/${UPSTREAM_BRANCH}"; then
             conflicts="$(git diff --name-only --diff-filter=U)"
             git merge --abort || true
 
