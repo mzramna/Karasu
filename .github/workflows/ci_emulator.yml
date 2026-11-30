@@ -18,6 +18,7 @@ on:
   pull_request:
     paths:
       - "app/src/main/java/**"
+      - "app/src/test/java/karasu/domain/suwayomi/**"
       - "app/src/androidTest/**"
       - "scripts/fake-suwayomi/**"
       - ".github/workflows/ci_emulator.yml"

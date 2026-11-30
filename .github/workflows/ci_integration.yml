@@ -34,9 +34,7 @@ permissions:
   contents: read
 
 env:
-  # Enquanto o fork do servidor não estiver no master, testamos a branch com o endpoint de histórico.
-  # Depois de mesclar, troque por "master".
-  DEFAULT_SERVER_REF: claude/integration-all
+  DEFAULT_SERVER_REF: master
 
 jobs:
   live:
@@ -117,4 +115,6 @@ jobs:
         with:
           check_name: Live sync report (${{ matrix.database }})
           include_passed: true
-          report_paths: "app/build/test-results/testStandardDebugUnitTest/TEST-*Live*.xml"
+          report_paths: |
+            app/build/test-results/testStandardDebugUnitTest/TEST-*Live*.xml
+            app/build/test-results/testStandardDebugUnitTest/TEST-*SyncOperationLogTest.xml
