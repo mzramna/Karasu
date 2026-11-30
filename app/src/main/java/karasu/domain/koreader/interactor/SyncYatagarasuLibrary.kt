@@ -3,7 +3,10 @@ package karasu.domain.koreader.interactor
 import android.os.Build
 import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.database.models.Category
+import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.database.models.create
+import eu.kanade.tachiyomi.data.track.TrackManager
+import eu.kanade.tachiyomi.data.track.TrackPreferences
 import eu.kanade.tachiyomi.domain.manga.models.Manga
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import karasu.data.koreader.KoreaderApi
@@ -23,12 +26,16 @@ import karasu.domain.koreader.models.SyncManga
 import karasu.domain.koreader.models.SyncMangaKey
 import karasu.domain.koreader.models.SyncMergedSource
 import karasu.domain.koreader.models.SyncPayload
+import karasu.domain.koreader.models.SyncTrack
+import karasu.domain.koreader.models.SyncTrackerAccount
 import karasu.domain.manga.interactor.GetLibraryManga
 import karasu.domain.manga.interactor.GetManga
 import karasu.domain.manga.interactor.InsertManga
 import karasu.domain.manga.interactor.UpdateManga
 import karasu.domain.manga.merged.interactor.MergedSources
 import karasu.domain.manga.models.MangaUpdate
+import karasu.domain.track.interactor.GetTrack
+import karasu.domain.track.interactor.InsertTrack
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -37,9 +44,11 @@ import kotlinx.coroutines.CancellationException
  *
  * Syncs both directions:
  * - Karasu → Server: favorites, categories, chapter read/bookmark/page state, merged sources,
- *   extension repos, installed extensions, and explicit library removals.
+ *   tracking records, logged-in tracker accounts, extension repos, installed extensions, and
+ *   explicit library removals.
  * - Server → Karasu: new categories, new library manga, remote library removals, chapter progress,
- *   merged sources, extension repos, and missing extensions notice.
+ *   merged sources, tracking records, logged-in tracker accounts, extension repos, and missing
+ *   extensions notice.
  */
 class SyncYatagarasuLibrary(
     private val api: KoreaderApi,
@@ -57,6 +66,10 @@ class SyncYatagarasuLibrary(
     private val getExtensionRepo: GetExtensionRepo,
     private val createExtensionRepo: CreateExtensionRepo,
     private val extensionManager: ExtensionManager,
+    private val getTrack: GetTrack,
+    private val insertTrack: InsertTrack,
+    private val trackManager: TrackManager,
+    private val trackPreferences: TrackPreferences,
 ) {
 
     data class Summary(
@@ -66,6 +79,7 @@ class SyncYatagarasuLibrary(
         val mergedAdded: Int = 0,
         val reposAdded: Int = 0,
         val missingExtensions: Int = 0,
+        val totalLibraryManga: Int = 0,
     )
 
     suspend fun await(): Summary {
@@ -109,15 +123,33 @@ class SyncYatagarasuLibrary(
                     updatedAt = if (hasProgress) maxOf(ch.date_fetch, ch.date_upload) else 0L,
                 )
             }
+            val tracks = getTrack.awaitAllByMangaId(mangaId).map { tr ->
+                SyncTrack(
+                    trackerId = tr.sync_id.toInt(),
+                    remoteId = tr.media_id,
+                    libraryId = tr.library_id ?: 0L,
+                    title = tr.title,
+                    lastChapterRead = tr.last_chapter_read.toDouble(),
+                    totalChapters = tr.total_chapters.toInt(),
+                    score = tr.score.toDouble(),
+                    status = tr.status,
+                    trackingUrl = tr.tracking_url,
+                    startedReadingDate = tr.started_reading_date,
+                    finishedReadingDate = tr.finished_reading_date,
+                    updatedAt = manga.last_update,
+                )
+            }
             syncMangas += SyncManga(
                 sourceId = manga.source,
                 url = manga.url,
                 title = manga.title,
+                thumbnailUrl = manga.thumbnail_url.orEmpty(),
                 favorite = manga.favorite,
                 categories = catNames,
                 updatedAt = manga.last_update,
                 mergedSources = merges,
                 chapters = chapters,
+                tracks = tracks,
             )
         }
 
@@ -134,6 +166,24 @@ class SyncYatagarasuLibrary(
                 versionCode = it.versionCode,
             )
         }
+        val nowMs = System.currentTimeMillis()
+        val sendTokens = preferences.syncTrackerTokens().get()
+        val logged = trackManager.services.filter { it.isLogged }
+        // Remembers accounts that were already here, so logging out later is never undone by a restore.
+        trackPreferences.everLoggedTrackers().let { it.set(it.get() + logged.map { svc -> svc.id.toString() }) }
+        val loggedTrackers = logged
+            .map { svc ->
+                SyncTrackerAccount(
+                    trackerId = svc.id.toInt(),
+                    name = svc::class.simpleName.orEmpty(),
+                    username = svc.getUsername(),
+                    // The hub is usually plain http on the LAN: never the password, the token only on opt-in.
+                    password = "",
+                    token = if (sendTokens) trackPreferences.trackToken(svc).get() else "",
+                    authExpired = trackPreferences.trackAuthExpired(svc).get(),
+                    updatedAt = nowMs,
+                )
+            }
 
         val payload = SyncPayload(
             deviceId = "${Build.MANUFACTURER}-${Build.MODEL}",
@@ -145,6 +195,7 @@ class SyncYatagarasuLibrary(
             deletedMangaKeys = deletedKeys,
             extensionRepos = localRepos.map { it.baseUrl },
             installedExtensions = installedExts,
+            trackerAccounts = loggedTrackers,
         )
 
         val merged = api.reconcileSync(payload)
@@ -196,15 +247,24 @@ class SyncYatagarasuLibrary(
                 val existing = getManga.awaitByUrlAndSource(remoteManga.url, remoteManga.sourceId)
                 if (existing != null) {
                     val id = existing.id
-                    if (id != null && !existing.favorite) {
+                    val newThumb = remoteManga.thumbnailUrl.takeIf {
+                        existing.thumbnail_url.isNullOrBlank() && it.isNotBlank()
+                    }
+                    if (id != null && (!existing.favorite || newThumb != null)) {
                         updateManga.await(
                             MangaUpdate(
                                 id = id,
-                                favorite = true,
-                                dateAdded = System.currentTimeMillis(),
+                                favorite = if (!existing.favorite) true else null,
+                                dateAdded = if (!existing.favorite) System.currentTimeMillis() else null,
+                                thumbnailUrl = newThumb,
                             ),
                         )
-                        mangaAdded++
+                        if (!existing.favorite) {
+                            mangaAdded++
+                        }
+                        if (newThumb != null) {
+                            existing.thumbnail_url = newThumb
+                        }
                     }
                     localManga = existing
                 } else {
@@ -215,6 +275,7 @@ class SyncYatagarasuLibrary(
                     ).apply {
                         favorite = true
                         date_added = System.currentTimeMillis()
+                        thumbnail_url = remoteManga.thumbnailUrl.takeIf { it.isNotBlank() }
                     }
                     val insertedId = insertManga.await(created)
                     if (insertedId != null) {
@@ -225,6 +286,12 @@ class SyncYatagarasuLibrary(
                 }
                 if (localManga != null) {
                     localMangaByKey[key] = localManga
+                }
+            } else if (localManga.thumbnail_url.isNullOrBlank() && remoteManga.thumbnailUrl.isNotBlank()) {
+                val id = localManga.id
+                if (id != null) {
+                    updateManga.await(MangaUpdate(id = id, thumbnailUrl = remoteManga.thumbnailUrl))
+                    localManga.thumbnail_url = remoteManga.thumbnailUrl
                 }
             }
 
@@ -267,6 +334,61 @@ class SyncYatagarasuLibrary(
                     mergedAdded++
                 }
             }
+
+            // Apply synced tracking records (missing links or further reading progress).
+            if (remoteManga.tracks.isNotEmpty()) {
+                val localTracks = getTrack.awaitAllByMangaId(mangaId)
+                for (remoteTrack in remoteManga.tracks) {
+                    if (remoteTrack.trackerId <= 0 || remoteTrack.remoteId <= 0L) continue
+                    val existingTrack = localTrackFor(localTracks, remoteTrack)
+                    try {
+                        if (existingTrack == null) {
+                            val createdTrack = Track.create(remoteTrack.trackerId.toLong()).apply {
+                                manga_id = mangaId
+                                media_id = remoteTrack.remoteId
+                                library_id = remoteTrack.libraryId.takeIf { it > 0L }
+                                title = remoteTrack.title.ifBlank { remoteManga.title.ifBlank { localManga.title } }
+                                last_chapter_read = remoteTrack.lastChapterRead.toFloat()
+                                total_chapters = remoteTrack.totalChapters.toLong()
+                                score = remoteTrack.score.toFloat()
+                                status = remoteTrack.status
+                                tracking_url = remoteTrack.trackingUrl
+                                started_reading_date = remoteTrack.startedReadingDate
+                                finished_reading_date = remoteTrack.finishedReadingDate
+                            }
+                            insertTrack.await(createdTrack)
+                        } else if (advancesTrack(existingTrack, remoteTrack)) {
+                            existingTrack.last_chapter_read = remoteTrack.lastChapterRead.toFloat()
+                            if (remoteTrack.totalChapters > 0) {
+                                existingTrack.total_chapters = maxOf(
+                                    existingTrack.total_chapters,
+                                    remoteTrack.totalChapters.toLong(),
+                                )
+                            }
+                            if (remoteTrack.score > 0.0) {
+                                existingTrack.score = remoteTrack.score.toFloat()
+                            }
+                            if (remoteTrack.status > 0) {
+                                existingTrack.status = remoteTrack.status
+                            }
+                            if (remoteTrack.trackingUrl.isNotBlank() && existingTrack.tracking_url.isBlank()) {
+                                existingTrack.tracking_url = remoteTrack.trackingUrl
+                            }
+                            if (remoteTrack.startedReadingDate > 0L && existingTrack.started_reading_date == 0L) {
+                                existingTrack.started_reading_date = remoteTrack.startedReadingDate
+                            }
+                            if (remoteTrack.finishedReadingDate > 0L && existingTrack.finished_reading_date == 0L) {
+                                existingTrack.finished_reading_date = remoteTrack.finishedReadingDate
+                            }
+                            insertTrack.await(existingTrack)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Logger.w(e) { "Failed to apply synced track ${remoteTrack.trackerId}/${remoteTrack.remoteId}" }
+                    }
+                }
+            }
         }
 
         // 3. Apply remote library deletions: previously synced local manga that disappeared from hub.
@@ -294,6 +416,22 @@ class SyncYatagarasuLibrary(
             } catch (e: Exception) {
                 Logger.w(e) { "Failed to add synced extension repo $normalized" }
             }
+        }
+
+        // 5. Restore tracker accounts from the hub, only on opt-in and only for trackers never logged in here.
+        val everLogged = trackPreferences.everLoggedTrackers().get()
+        for (acc in merged.trackerAccounts) {
+            if (acc.authExpired) continue
+            if (acc.token.isBlank() && acc.username.isBlank()) continue
+            val service = trackManager.getService(acc.trackerId.toLong()) ?: continue
+            if (!canRestoreTracker(sendTokens, everLogged, service.isLogged, service.id)) continue
+            if (acc.username.isNotBlank()) {
+                trackPreferences.trackUsername(service).set(acc.username)
+            }
+            if (acc.token.isNotBlank()) {
+                trackPreferences.trackToken(service).set(acc.token)
+            }
+            trackPreferences.trackAuthExpired(service).set(false)
         }
 
         val missingLabels = merged.missingExtensions
@@ -324,7 +462,25 @@ class SyncYatagarasuLibrary(
             mergedAdded = mergedAdded,
             reposAdded = reposAdded,
             missingExtensions = missingLabels.size,
+            totalLibraryManga = finalKeys.size,
         )
+    }
+
+    companion object {
+        /** Unique per (manga, tracker): matching on media_id too would let the insert replace the local link. */
+        internal fun localTrackFor(local: List<Track>, remote: SyncTrack) =
+            local.firstOrNull { it.sync_id.toInt() == remote.trackerId }
+
+        /** A local link to a different media wins: the hub's progress is about another entry. */
+        internal fun advancesTrack(local: Track, remote: SyncTrack) =
+            local.media_id == remote.remoteId && remote.lastChapterRead.toFloat() > local.last_chapter_read
+
+        internal fun canRestoreTracker(
+            optIn: Boolean,
+            everLogged: Set<String>,
+            isLogged: Boolean,
+            trackerId: Long,
+        ) = optIn && !isLogged && trackerId.toString() !in everLogged
     }
 
     private fun naturalKey(sourceId: Long, url: String) = "$sourceId|$url"

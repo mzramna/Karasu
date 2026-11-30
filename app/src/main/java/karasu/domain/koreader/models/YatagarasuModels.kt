@@ -18,6 +18,24 @@ data class YatagarasuTranslateHealth(
 )
 
 @Serializable
+data class YatagarasuImageTranslatorHealth(
+    val configured: Boolean = false,
+    val enabled: Boolean = false,
+    val reachable: Boolean = false,
+    val mode: String = "",
+    val provider: String = "",
+    val model: String = "",
+) {
+    val isActive: Boolean
+        get() = configured || enabled || (
+            mode.isNotBlank() &&
+                !mode.equals("off", ignoreCase = true) &&
+                !mode.equals("disabled", ignoreCase = true) &&
+                !mode.equals("none", ignoreCase = true)
+            )
+}
+
+@Serializable
 data class YatagarasuHealth(
     val name: String = "yatagarasu",
     val version: String = "1",
@@ -25,6 +43,7 @@ data class YatagarasuHealth(
     val capabilities: List<String> = emptyList(),
     val suwayomi: YatagarasuSuwayomiHealth = YatagarasuSuwayomiHealth(),
     val translate: YatagarasuTranslateHealth = YatagarasuTranslateHealth(),
+    val imageTranslator: YatagarasuImageTranslatorHealth = YatagarasuImageTranslatorHealth(),
 )
 
 @Serializable
@@ -61,15 +80,44 @@ data class SyncMangaKey(
 )
 
 @Serializable
+data class SyncTrack(
+    val trackerId: Int,
+    val remoteId: Long,
+    val libraryId: Long = 0L,
+    val title: String = "",
+    val lastChapterRead: Double = 0.0,
+    val totalChapters: Int = 0,
+    val score: Double = 0.0,
+    val status: Int = 0,
+    val trackingUrl: String = "",
+    val startedReadingDate: Long = 0L,
+    val finishedReadingDate: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class SyncTrackerAccount(
+    val trackerId: Int,
+    val name: String = "",
+    val username: String = "",
+    val password: String = "",
+    val token: String = "",
+    val authExpired: Boolean = false,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
 data class SyncManga(
     val sourceId: Long,
     val url: String,
     val title: String = "",
+    val thumbnailUrl: String = "",
     val favorite: Boolean = true,
     val categories: List<String> = emptyList(),
     val updatedAt: Long = 0L,
     val mergedSources: List<SyncMergedSource> = emptyList(),
     val chapters: List<SyncChapter> = emptyList(),
+    val tracks: List<SyncTrack> = emptyList(),
 )
 
 @Serializable
@@ -91,6 +139,7 @@ data class SyncPayload(
     val extensionRepos: List<String> = emptyList(),
     val installedExtensions: List<SyncExtension> = emptyList(),
     val missingExtensions: List<SyncExtension> = emptyList(),
+    val trackerAccounts: List<SyncTrackerAccount> = emptyList(),
 )
 
 @Serializable

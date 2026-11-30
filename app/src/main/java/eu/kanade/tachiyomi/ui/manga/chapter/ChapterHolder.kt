@@ -58,11 +58,15 @@ class ChapterHolder(
 
         if (showPagesLeft) {
             statuses.add(
-                itemView.context.getString(
-                    MR.strings.page_x_of_y,
-                    chapter.last_page_read + 1,
-                    chapter.pages_left + chapter.last_page_read,
-                ),
+                if (chapter.pages_left > 0) {
+                    itemView.context.getString(
+                        MR.strings.page_x_of_y,
+                        chapter.last_page_read + 1,
+                        chapter.pages_left + chapter.last_page_read,
+                    )
+                } else {
+                    itemView.context.getString(MR.strings.page_, chapter.last_page_read + 1)
+                },
             )
         }
 

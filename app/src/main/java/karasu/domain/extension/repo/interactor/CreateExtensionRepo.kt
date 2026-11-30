@@ -7,10 +7,15 @@ import uy.kohesive.injekt.injectLazy
 import karasu.domain.extension.repo.ExtensionRepoRepository
 import karasu.domain.extension.repo.exception.SaveExtensionRepoException
 import karasu.domain.extension.repo.model.ExtensionRepo
+import karasu.domain.extension.repo.normalizeRepoUrl
 import karasu.domain.extension.repo.service.ExtensionRepoService
+import karasu.domain.operations.OpAction
+import karasu.domain.operations.OpEntity
+import karasu.domain.operations.OperationLog
 
 class CreateExtensionRepo(
-    private val extensionRepoRepository: ExtensionRepoRepository
+    private val extensionRepoRepository: ExtensionRepoRepository,
+    private val operations: OperationLog? = null,
 ) {
     private val networkService: NetworkHelper by injectLazy()
 
@@ -32,33 +37,11 @@ class CreateExtensionRepo(
      * - bare base URL (e.g. `https://raw.githubusercontent.com/keiyoushi/extensions/repo`)
      */
     private fun normalizeToBaseUrl(repoUrl: String): String? {
-        val trimmed = repoUrl.trim()
-            .substringBefore('?')
-            .substringBefore('#')
-            .toRawGithubusercontentIfNeeded()
-            .trimEnd('/')
-        if (!trimmed.startsWith("https://")) return null
-
-        val base = when {
-            trimmed.endsWith("/index.min.json") -> trimmed.removeSuffix("/index.min.json")
-            trimmed.endsWith("/index.json") -> trimmed.removeSuffix("/index.json")
-            trimmed.endsWith("/index.pb") -> trimmed.removeSuffix("/index.pb")
-            trimmed.endsWith("/repo.json") -> trimmed.removeSuffix("/repo.json")
-            else -> trimmed
-        }.trimEnd('/')
+        val base = normalizeRepoUrl(repoUrl.trim().substringBefore('?').substringBefore('#'))
+        if (!base.startsWith("https://")) return null
 
         // Require at least https://host/path
         return base.takeIf { url -> url.count { c -> c == '/' } >= 3 }
-    }
-
-    /**
-     * `https://github.com/{owner}/{repo}/raw/{ref}/{path}`
-     * → `https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}`
-     */
-    private fun String.toRawGithubusercontentIfNeeded(): String {
-        val match = GITHUB_RAW_REGEX.matchEntire(this) ?: return this
-        val (owner, repo, ref, path) = match.destructured
-        return "https://raw.githubusercontent.com/$owner/$repo/$ref/$path"
     }
 
     private suspend fun insert(repo: ExtensionRepo): Result {
@@ -70,6 +53,7 @@ class CreateExtensionRepo(
                 repo.website,
                 repo.signingKeyFingerprint,
             )
+            operations?.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = repo.baseUrl)
             Result.Success
         } catch (e: SaveExtensionRepoException) {
             Logger.e(e) { "SQL Conflict attempting to add new repository ${repo.baseUrl}" }
@@ -99,11 +83,6 @@ class CreateExtensionRepo(
             return Result.DuplicateFingerprint(matchingFingerprintRepo, repo)
         }
         return Result.Error
-    }
-
-    companion object {
-        private val GITHUB_RAW_REGEX =
-            Regex("""^https://github\.com/([^/]+)/([^/]+)/raw/([^/]+)/(.*)$""")
     }
 
     sealed interface Result {

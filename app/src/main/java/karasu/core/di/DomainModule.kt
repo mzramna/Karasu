@@ -1,5 +1,6 @@
 package karasu.core.di
 
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.MergedSourceFallback
 import eu.kanade.tachiyomi.util.chapter.MergedSourceSync
 import android.app.Application
@@ -13,6 +14,10 @@ import karasu.data.library.custom.CustomMangaRepositoryImpl
 import karasu.data.manga.MangaRepositoryImpl
 import karasu.data.manga.failures.MangaUpdateFailureRepositoryImpl
 import karasu.data.manga.merged.MergedMangaRepositoryImpl
+import karasu.data.suwayomi.ServerBackupTransfer
+import karasu.data.suwayomi.ServerChapterDownloader
+import karasu.data.suwayomi.ServerReachability
+import karasu.data.suwayomi.ServerSyncApi
 import karasu.data.source.browse.filter.SavedSearchRepositoryImpl
 import karasu.data.track.TrackRepositoryImpl
 import karasu.domain.category.CategoryRepository
@@ -75,6 +80,8 @@ import karasu.domain.manga.merged.MergedMangaRepository
 import karasu.domain.manga.merged.interactor.MergedSourceHealth
 import karasu.domain.manga.merged.interactor.MergedSources
 import karasu.domain.recents.interactor.GetRecents
+import karasu.domain.operations.OperationLog
+import karasu.domain.suwayomi.interactor.SyncSuwayomiServer
 import karasu.domain.source.browse.filter.FilterSerializer
 import karasu.domain.source.browse.filter.SavedSearchRepository
 import karasu.domain.source.browse.filter.interactor.DeleteSavedSearch
@@ -88,23 +95,37 @@ import karasu.domain.track.interactor.InsertTrack
 fun domainModule() = module {
     factory { TrustExtension(get(), get()) }
 
-    single { KoreaderApi(get(), get()) }
+    single { KoreaderApi(get(), get(), get()) }
     factory { BuildRuleInputs(get(), get(), get(), get(), get(), get(), get()) }
     factory { PrepareShelfCbz(get(), get()) }
     factory { SyncKoreaderShelf(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    factory { SyncYatagarasuLibrary(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    factory { SyncYatagarasuLibrary(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+
+    // One reachability and one transport for the whole app: the last-good-address memory and the
+    // "server is down, stop asking" back-off are only worth anything when everyone shares them.
+    single { ServerReachability().also { it.attach(get<Application>()) } }
+    single { ServerSyncApi.create(get(), get(), get()) }
+    single { ServerChapterDownloader(get(), get()) }
+    single { ServerBackupTransfer(get<Application>(), get()) }
+    single { OperationLog(get()) }
+    factory {
+        SyncSuwayomiServer(
+            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            get(), get(), get(), get(), get(), get(), get(), get<ExtensionManager>(), get<Application>(),
+        )
+    }
 
     single<CategoryRepository> { CategoryRepositoryImpl(get()) }
     factory { ApplyCategoryRules(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    factory { DeleteCategories(get()) }
+    factory { DeleteCategories(get(), get()) }
     factory { GetCategories(get()) }
-    factory { InsertCategories(get()) }
-    factory { UpdateCategories(get()) }
+    factory { InsertCategories(get(), get()) }
+    factory { UpdateCategories(get(), get()) }
     factory { TransferCategoryRules(get(), get()) }
 
     single<ExtensionRepoRepository> { ExtensionRepoRepositoryImpl(get()) }
-    factory { CreateExtensionRepo(get()) }
-    factory { DeleteExtensionRepo(get()) }
+    factory { CreateExtensionRepo(get(), get()) }
+    factory { DeleteExtensionRepo(get(), get()) }
     factory { GetExtensionRepo(get()) }
     factory { ReplaceExtensionRepo(get()) }
     factory { UpdateExtensionRepo(get(), get()) }
@@ -148,24 +169,24 @@ fun domainModule() = module {
     single<MergedMangaRepository> { MergedMangaRepositoryImpl(get()) }
     // Both hold a cache that only pays off — and, for MergedSources, only invalidates correctly —
     // when every caller shares the one instance.
-    single { MergedSources(get()) }
+    single { MergedSources(get(), get()) }
     single { MergedSourceFallback(get(), get(), get(), get()) }
     // Holds what the last sync learned about each merge, so it can't be per-injection either.
     single { MergedSourceHealth(get(), get(), get(), get()) }
     factory { MergedSourceSync(get(), get(), get(), get(), get(), get()) }
 
-    factory { SetMangaCategories(get()) }
+    factory { SetMangaCategories(get(), get(), get()) }
 
     single<ChapterRepository> { ChapterRepositoryImpl(get()) }
     factory { DeleteChapter(get()) }
     factory { GetAvailableScanlators(get()) }
     factory { GetChapter(get(), get(), get(), get()) }
     factory { InsertChapter(get()) }
-    factory { UpdateChapter(get()) }
+    factory { UpdateChapter(get(), get()) }
 
     single<HistoryRepository> { HistoryRepositoryImpl(get()) }
     factory { GetHistory(get()) }
-    factory { UpsertHistory(get()) }
+    factory { UpsertHistory(get(), get()) }
 
     factory { GetRecents(get(), get()) }
 

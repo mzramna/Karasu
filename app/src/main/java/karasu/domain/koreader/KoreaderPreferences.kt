@@ -12,6 +12,14 @@ import eu.kanade.tachiyomi.core.preference.PreferenceStore
  */
 class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
 
+    /**
+     * Send the shelf to the Suwayomi server configured for sync instead of a separate container. Its address,
+     * login and LAN/fallback switching are then the ones of the Suwayomi settings, and [serverUrl],
+     * [fallbackServerUrl] and [apiKey] are not used. The companion features (library sync, downloads, backups,
+     * translation) are off in this mode.
+     */
+    fun useSuwayomi() = preferenceStore.getBoolean("koreader_use_suwayomi", false)
+
     /** Base URL of the companion server (LAN), e.g. `http://192.168.1.10:3080`. Blank disables sync. */
     fun serverUrl() = preferenceStore.getString("koreader_server_url", "")
 
@@ -26,6 +34,13 @@ class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
 
     /** Bidirectional sync of library, categories, read progress, merged sources and extension repos. */
     fun syncLibrary() = preferenceStore.getBoolean("yata_sync_library", false)
+
+    /**
+     * Send tracker login tokens to the hub and restore them on trackers never logged in here. Off by default:
+     * the hub is usually plain http on the LAN. The password slot is never sent, and `isLogged` needs it, so a
+     * restored tracker still asks for sign-in.
+     */
+    fun syncTrackerTokens() = preferenceStore.getBoolean("yata_sync_tracker_tokens", false)
 
     /** Pull already-downloaded CBZ chapters directly from Yatagarasu/Suwayomi over LAN before hitting the web source. */
     fun preferServerDownloads() = preferenceStore.getBoolean("yata_prefer_server_downloads", false)

@@ -22,12 +22,14 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import karasu.data.koreader.KoreaderApi
+import karasu.data.suwayomi.ServerSyncApi
 import karasu.domain.koreader.KoreaderPreferences
 import karasu.i18n.MR
 import karasu.util.lang.getString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -39,6 +41,7 @@ class SettingsKoreaderController : SettingsLegacyController() {
 
     private val koreaderPreferences: KoreaderPreferences by injectLazy()
     private val koreaderApi: KoreaderApi by injectLazy()
+    private val server: ServerSyncApi by injectLazy()
     private val storageManager: karasu.domain.storage.StorageManager by injectLazy()
     private val extensionManager: ExtensionManager by injectLazy()
 
@@ -58,10 +61,35 @@ class SettingsKoreaderController : SettingsLegacyController() {
     override fun setupPreferenceScreen(screen: PreferenceScreen) = screen.apply {
         titleRes = MR.strings.koreader
 
+        // Declared first so the Suwayomi switch can show and hide it; assigned where it is built, below it.
+        lateinit var companionCategory: androidx.preference.PreferenceCategory
+
         preferenceCategory {
             titleRes = MR.strings.yata_connection_section
 
-            editTextPreference(activity) {
+            // The container's own address and key are not used on the Suwayomi server, so they are not offered.
+            val containerPreferences = mutableListOf<androidx.preference.Preference>()
+
+            switchPreference {
+                bindTo(koreaderPreferences.useSuwayomi())
+                titleRes = MR.strings.koreader_use_suwayomi
+                summaryRes = MR.strings.koreader_use_suwayomi_summary
+                onChange {
+                    val on = it as Boolean
+                    containerPreferences.forEach { preference -> preference.isVisible = !on }
+                    companionCategory.isVisible = !on
+                    // The new value is not saved yet, so the job is told whether the shelf will be configured.
+                    val configured = if (on) {
+                        server.isConfigured
+                    } else {
+                        koreaderPreferences.serverUrl().get().isNotBlank() ||
+                            koreaderPreferences.fallbackServerUrl().get().isNotBlank()
+                    }
+                    KoreaderSyncJob.setupTask(context.applicationContext, prefConfigured = configured)
+                    true
+                }
+            }
+            containerPreferences += editTextPreference(activity) {
                 bindTo(koreaderPreferences.serverUrl())
                 titleRes = MR.strings.koreader_server_url
                 summary = koreaderPreferences.serverUrl().get()
@@ -79,7 +107,7 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     true
                 }
             }
-            editTextPreference(activity) {
+            containerPreferences += editTextPreference(activity) {
                 bindTo(koreaderPreferences.fallbackServerUrl())
                 titleRes = MR.strings.koreader_fallback_url
                 summary = koreaderPreferences.fallbackServerUrl().get()
@@ -95,7 +123,7 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     true
                 }
             }
-            editTextPreference(activity) {
+            containerPreferences += editTextPreference(activity) {
                 bindTo(koreaderPreferences.apiKey())
                 titleRes = MR.strings.koreader_api_key
                 summaryRes = MR.strings.koreader_api_key_summary
@@ -104,19 +132,25 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     true
                 }
             }
+            containerPreferences.forEach { it.isVisible = !koreaderPreferences.useSuwayomi().get() }
             preference {
                 titleRes = MR.strings.koreader_test_connection
                 onClick { testConnection() }
             }
         }
 
-        preferenceCategory {
+        companionCategory = preferenceCategory {
             titleRes = MR.strings.yata_companion_section
 
             switchPreference {
                 bindTo(koreaderPreferences.syncLibrary())
                 titleRes = MR.strings.yata_sync_library
                 summaryRes = MR.strings.yata_sync_library_summary
+            }
+            switchPreference {
+                bindTo(koreaderPreferences.syncTrackerTokens())
+                titleRes = MR.strings.yata_sync_tracker_tokens
+                summaryRes = MR.strings.yata_sync_tracker_tokens_summary
             }
             switchPreference {
                 bindTo(koreaderPreferences.preferServerDownloads())
@@ -159,6 +193,7 @@ class SettingsKoreaderController : SettingsLegacyController() {
             }
             infoPreference(MR.strings.yata_translation_hint)
         }
+        companionCategory.isVisible = !koreaderPreferences.useSuwayomi().get()
 
         preferenceCategory {
             titleRes = MR.strings.koreader_what_to_send
@@ -271,19 +306,57 @@ class SettingsKoreaderController : SettingsLegacyController() {
             }
             preference {
                 titleRes = MR.strings.koreader_sync_now
-                summary = lastSyncSummary(context)
-                // The job finishes minutes after the tap, long after this screen was built, so
-                // the line follows the preference instead of being a snapshot of it.
-                koreaderPreferences.lastSyncAt().changes()
-                    .onEach { summary = lastSyncSummary(context) }
+                var isRunning = false
+                var pendingManualSyncUntil = 0L
+                var observedSyncAt = koreaderPreferences.lastSyncAt().get()
+
+                fun refreshSummary() {
+                    val showRunning = isRunning || System.currentTimeMillis() < pendingManualSyncUntil
+                    isEnabled = !isRunning
+                    summary = if (showRunning) {
+                        context.getString(MR.strings.koreader_sync_running)
+                    } else {
+                        lastSyncSummary(context)
+                    }
+                }
+
+                refreshSummary()
+
+                KoreaderSyncJob.isRunningFlow(context.applicationContext)
+                    .onEach { running ->
+                        isRunning = running
+                        if (running) pendingManualSyncUntil = 0L
+                        refreshSummary()
+                    }
                     .launchIn(viewScope)
+                koreaderPreferences.lastSyncAt().changes()
+                    .onEach { at ->
+                        if (at != observedSyncAt) {
+                            observedSyncAt = at
+                            pendingManualSyncUntil = 0L
+                        }
+                        refreshSummary()
+                    }
+                    .launchIn(viewScope)
+                koreaderPreferences.lastSyncSummary().changes()
+                    .onEach { refreshSummary() }
+                    .launchIn(viewScope)
+
                 onClick {
-                    if (!koreaderApi.isConfigured) {
+                    if (!koreaderApi.isShelfConfigured) {
                         context.toast(MR.strings.koreader_set_url_first)
                         return@onClick
                     }
+                    if (isRunning) return@onClick
+                    koreaderApi.invalidateOriginCache()
+                    pendingManualSyncUntil = System.currentTimeMillis() + 1_500L
+                    summary = context.getString(MR.strings.koreader_sync_running)
                     KoreaderSyncJob.startNow(context.applicationContext)
                     context.toast(MR.strings.koreader_sync_started)
+                    viewScope.launch {
+                        delay(1_600L)
+                        refreshSummary()
+                    }
                 }
             }
         }
@@ -306,7 +379,7 @@ class SettingsKoreaderController : SettingsLegacyController() {
 
     private fun testConnection() {
         val appCtx = applicationContext ?: return
-        if (!koreaderApi.isConfigured) {
+        if (!koreaderApi.isShelfConfigured) {
             activity?.toast(MR.strings.koreader_set_url_first)
             return
         }
@@ -320,6 +393,12 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     }
                     if (res.health.translate.configured) {
                         add("Translate (${res.health.translate.provider})")
+                    }
+                    if (res.health.imageTranslator.isActive) {
+                        val mode = res.health.imageTranslator.mode.takeIf {
+                            it.isNotBlank() && !it.equals("off", ignoreCase = true)
+                        }
+                        add(if (mode != null) "Visual Translate ($mode)" else "Visual Translate")
                     }
                 }
                 val suffix = if (extras.isNotEmpty()) " · ${extras.joinToString(" · ")}" else ""

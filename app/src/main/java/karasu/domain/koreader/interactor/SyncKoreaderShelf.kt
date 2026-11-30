@@ -51,7 +51,7 @@ class SyncKoreaderShelf(
     )
 
     suspend fun await(): Summary {
-        if (!api.isConfigured) return Summary()
+        if (!api.isShelfConfigured) return Summary()
 
         val shelf = api.shelf()
         val markedRead = pullReadState(shelf)

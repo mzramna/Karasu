@@ -1,0 +1,39 @@
+{
+  "_comment": "The standard data the fake Suwayomi serves. It is the single source of truth: the server answers with it, and /__expected derives from it what the app must hold after its first sync.",
+  "sourceId": "100100100",
+  "categories": [
+    {"id": 0, "name": "Default", "default": true},
+    {"id": 1, "name": "Action"},
+    {"id": 2, "name": "Drama"},
+    {"id": 3, "name": "Server-Only"}
+  ],
+  "mangas": [
+    {
+      "id": 11, "url": "/std/alpha", "title": "Standard Work Alpha", "author": "Author A", "status": "ONGOING",
+      "categories": [1],
+      "chapters": [
+        {"id": 111, "url": "/std/alpha/c1", "name": "Chapter 1", "number": 1, "read": true,  "page": 5},
+        {"id": 112, "url": "/std/alpha/c2", "name": "Chapter 2", "number": 2, "read": false, "page": 0},
+        {"id": 113, "url": "/std/alpha/c3", "name": "Chapter 3", "number": 3, "read": false, "page": 0}
+      ]
+    },
+    {
+      "id": 12, "url": "/std/beta", "title": "Standard Work Beta", "author": "Author B", "status": "COMPLETED",
+      "categories": [1, 2],
+      "chapters": [
+        {"id": 121, "url": "/std/beta/c1", "name": "Chapter 1", "number": 1, "read": false, "page": 0},
+        {"id": 122, "url": "/std/beta/c2", "name": "Chapter 2", "number": 2, "read": false, "page": 0}
+      ]
+    },
+    {
+      "id": 13, "url": "/std/gamma", "title": "Standard Work Gamma", "author": "Author C", "status": "ONGOING",
+      "categories": [],
+      "chapters": [
+        {"id": 131, "url": "/std/gamma/c1", "name": "Chapter 1", "number": 1, "read": true,  "page": 3},
+        {"id": 132, "url": "/std/gamma/c2", "name": "Chapter 2", "number": 2, "read": true,  "page": 4},
+        {"id": 133, "url": "/std/gamma/c3", "name": "Chapter 3", "number": 3, "read": false, "page": 0},
+        {"id": 134, "url": "/std/gamma/c4", "name": "Chapter 4", "number": 4, "read": false, "page": 0}
+      ]
+    }
+  ]
+}
