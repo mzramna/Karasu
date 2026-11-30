@@ -248,7 +248,8 @@ class KoreaderSyncJob(context: Context, workerParams: WorkerParameters) :
 
         /**
          * Explicit manual sync requested by the user ("Sync now"): runs immediately over any active
-         * network (Wi-Fi or mobile data) and replaces any stuck/waiting work.
+         * network (Wi-Fi or mobile data) and replaces any stuck/waiting work, but never a round that
+         * is already running (replacing it would cancel an upload in progress).
          */
         fun startNow(context: Context) {
             if (!isConfigured()) return
@@ -257,7 +258,11 @@ class KoreaderSyncJob(context: Context, workerParams: WorkerParameters) :
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
                 .build()
-            context.workManager.enqueueUniqueWork(TAG_MANUAL, ExistingWorkPolicy.REPLACE, request)
+            context.workManager.enqueueUniqueWork(
+                TAG_MANUAL,
+                if (isRunning(context)) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
+                request,
+            )
         }
 
         private fun constraints(
