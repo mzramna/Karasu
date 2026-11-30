@@ -467,7 +467,7 @@ class SyncYatagarasuLibrary(
     }
 
     companion object {
-        /** The table is unique per (manga, tracker): matching on media_id too would let the insert replace the local link. */
+        /** Unique per (manga, tracker): matching on media_id too would let the insert replace the local link. */
         internal fun localTrackFor(local: List<Track>, remote: SyncTrack) =
             local.firstOrNull { it.sync_id.toInt() == remote.trackerId }
 
@@ -475,8 +475,12 @@ class SyncYatagarasuLibrary(
         internal fun advancesTrack(local: Track, remote: SyncTrack) =
             local.media_id == remote.remoteId && remote.lastChapterRead.toFloat() > local.last_chapter_read
 
-        internal fun canRestoreTracker(optIn: Boolean, everLogged: Set<String>, isLogged: Boolean, trackerId: Long) =
-            optIn && !isLogged && trackerId.toString() !in everLogged
+        internal fun canRestoreTracker(
+            optIn: Boolean,
+            everLogged: Set<String>,
+            isLogged: Boolean,
+            trackerId: Long,
+        ) = optIn && !isLogged && trackerId.toString() !in everLogged
     }
 
     private fun naturalKey(sourceId: Long, url: String) = "$sourceId|$url"

@@ -37,7 +37,8 @@ class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
 
     /**
      * Send tracker login tokens to the hub and restore them on trackers never logged in here. Off by default:
-     * the hub is usually plain http on the LAN. Passwords are never sent.
+     * the hub is usually plain http on the LAN. The password slot is never sent, and `isLogged` needs it, so a
+     * restored tracker still asks for sign-in.
      */
     fun syncTrackerTokens() = preferenceStore.getBoolean("yata_sync_tracker_tokens", false)
 

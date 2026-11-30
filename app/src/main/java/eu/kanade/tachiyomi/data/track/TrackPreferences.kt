@@ -26,7 +26,7 @@ class TrackPreferences(
         }
     }
 
-    /** Trackers that were ever logged in on this device: a logout from them is deliberate and must survive library sync. */
+    /** Trackers ever logged in on this device: logging out of one is deliberate and must survive library sync. */
     fun everLoggedTrackers() = preferenceStore.getStringSet(Preference.appStateKey("tracker_ever_logged"), emptySet())
 
     fun trackToken(sync: TrackService) = preferenceStore.getString(trackToken(sync.id), "")

@@ -536,7 +536,7 @@ class KoreaderApi(
         internal fun isWakeStatusCode(code: Int): Boolean =
             code == 502 || code == 503 || code == 504 || code in 521..524
 
-        /** A POST that timed out or got 504 may already have been applied: it is only resent when it surely never ran. */
+        /** A POST that timed out or got 504 may have been applied already: resent only when it surely never ran. */
         internal fun canRetry(method: String, code: Int): Boolean =
             isWakeStatusCode(code) && (method != "POST" || code == 502 || code == 503)
 
