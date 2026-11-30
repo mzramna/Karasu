@@ -109,6 +109,7 @@ import karasu.domain.chapter.interactor.GetAvailableScanlators
 import karasu.domain.chapter.interactor.GetChapter
 import karasu.domain.chapter.interactor.UpdateChapter
 import karasu.domain.history.interactor.GetHistory
+import karasu.data.koreader.KoreaderApi
 import karasu.domain.koreader.KoreaderPreferences
 import karasu.domain.library.custom.model.CustomMangaInfo
 import karasu.domain.manga.failures.interactor.UpdateFailures
@@ -162,6 +163,7 @@ class MangaDetailsPresenter(
 
     private val networkPreferences: NetworkPreferences by injectLazy()
     private val koreaderPreferences: KoreaderPreferences by injectLazy()
+    private val koreaderApi: KoreaderApi by injectLazy()
 
 //    private val currentMangaInternal: MutableStateFlow<Manga?> = MutableStateFlow(null)
 //    val currentManga get() = currentMangaInternal.asStateFlow()
@@ -1392,7 +1394,7 @@ class MangaDetailsPresenter(
     fun hasTrackers(): Boolean = loggedServices.isNotEmpty()
 
     /** Only worth offering once there is a server to send to, the same test the sync job uses. */
-    fun hasShelf(): Boolean = koreaderPreferences.serverUrl().get().isNotBlank()
+    fun hasShelf(): Boolean = koreaderApi.isShelfConfigured
 
     fun isOnShelf(): Boolean = manga.id?.toString() in koreaderPreferences.shelfManga().get()
 
