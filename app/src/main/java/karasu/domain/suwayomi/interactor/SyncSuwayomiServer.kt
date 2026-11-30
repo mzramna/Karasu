@@ -928,7 +928,8 @@ class SyncSuwayomiServer(
             for (remote in page) {
                 val key = SyncMath.mangaKey(remote.sourceId, remote.url)
                 if (key in heldWorks) continue
-                val manga = local[key] ?: importManga(remote)?.also { local[key] = it } ?: continue
+                val manga = local[key]?.also { repairSourceOrder(it, remote) }
+                    ?: importManga(remote)?.also { local[key] = it } ?: continue
                 cacheCover(manga, remote)
                 if (categories != null) {
                     val (l, r, names) = reconcileLinks(manga, remote, categories, linkSnapshot[key].orEmpty())
@@ -1003,6 +1004,7 @@ class SyncSuwayomiServer(
         }
         val mangaId = manga.id ?: return null
         val have = getChapter.awaitAllRaw(mangaId, false).mapTo(mutableSetOf()) { it.url }
+        val newest = remote.chapters.maxOfOrNull { it.sourceOrder } ?: 0
         val missing = remote.chapters.filter { it.url !in have }.map { c ->
             Chapter.create().apply {
                 url = c.url
@@ -1010,12 +1012,26 @@ class SyncSuwayomiServer(
                 chapter_number = c.chapterNumber
                 scanlator = c.scanlator
                 date_upload = c.uploadDate
-                source_order = c.sourceOrder
+                source_order = newest - c.sourceOrder
                 manga_id = mangaId
             }
         }
         if (missing.isNotEmpty()) insertChapter.awaitBulk(missing)
         return manga
+    }
+
+    /**
+     * Works imported before the order was converted carry the server's numbers, which lists them backwards. That is
+     * recognised by every shared chapter having exactly the server's number: the app's own numbering of the same list
+     * runs the other way. Only the order is written.
+     */
+    private suspend fun repairSourceOrder(manga: Manga, remote: RemoteManga) {
+        val remoteOrder = remote.chapters.associate { it.url to it.sourceOrder }
+        val shared = getChapter.awaitAllRaw(manga.id!!, false).filter { it.url in remoteOrder }
+        if (shared.map { it.source_order }.distinct().size < 2) return
+        if (shared.any { it.source_order != remoteOrder[it.url] }) return
+        val newest = remoteOrder.values.max()
+        updateChapter.awaitAll(shared.map { ChapterUpdate(id = it.id!!, sourceOrder = (newest - it.source_order).toLong()) })
     }
 
     /**

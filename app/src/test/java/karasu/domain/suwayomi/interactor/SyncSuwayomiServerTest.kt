@@ -883,4 +883,54 @@ class SyncSuwayomiServerTest {
 
         coVerify { api.publishOperations(emptyList(), any()) }
     }
+
+
+    private fun threeChapters() = RemoteManga(
+        100, "3", "/m", emptySet(),
+        (1..3).map { RemoteChapter(it, "/c$it", name = "Ch $it", sourceOrder = it) },
+    )
+
+    @Test
+    fun `an imported work numbers its chapters from the newest, as the app does`() = runBlocking {
+        preferences.syncProgress().set(true)
+        coEvery { getManga.awaitFavorites() } returns emptyList()
+        coEvery { getManga.awaitByUrlAndSource("/m", 3L) } returns null
+        coEvery { insertManga.await(any()) } returns 55L
+        coEvery { getChapter.awaitAllRaw(55L, false) } returns emptyList()
+        serverLibrary(threeChapters())
+        val inserted = slot<List<Chapter>>()
+
+        sync().await()
+
+        coVerify { insertChapter.awaitBulk(capture(inserted)) }
+        assertEquals(mapOf("/c1" to 2, "/c2" to 1, "/c3" to 0), inserted.captured.associate { it.url to it.source_order })
+    }
+
+    @Test
+    fun `a work imported with the server's order is turned around without touching progress`() = runBlocking {
+        preferences.syncProgress().set(true)
+        coEvery { getChapter.awaitAllRaw(1L, false) } returns
+            (1..3).map { n -> chapter(n.toLong(), "/c$n").apply { source_order = n } }
+        serverLibrary(threeChapters())
+
+        sync().await()
+
+        coVerify(exactly = 1) {
+            updateChapter.awaitAll(
+                listOf(ChapterUpdate(id = 1, sourceOrder = 2), ChapterUpdate(id = 2, sourceOrder = 1), ChapterUpdate(id = 3, sourceOrder = 0)),
+            )
+        }
+    }
+
+    @Test
+    fun `a work already in the app's order is not reordered`() = runBlocking {
+        preferences.syncProgress().set(true)
+        coEvery { getChapter.awaitAllRaw(1L, false) } returns
+            (1..3).map { n -> chapter(n.toLong(), "/c$n").apply { source_order = 3 - n } }
+        serverLibrary(threeChapters())
+
+        sync().await()
+
+        coVerify(exactly = 0) { updateChapter.awaitAll(any()) }
+    }
 }
