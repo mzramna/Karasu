@@ -871,4 +871,16 @@ class SyncSuwayomiServerTest {
 
         assertEquals("", preferences.downloadedSnapshot().get())
     }
+
+
+    @Test
+    fun `deleting a category is not published`() = runBlocking {
+        coEvery { api.operations(any(), any(), any()) } returns OperationsPage(lastSeq = 0, serverTime = 1, minSeq = 1)
+        preferences.categoryMapSnapshot().set("""{"1":{"remoteId":4,"name":"Action"}}""")
+        operations.record(OpEntity.CATEGORY, OpAction.REMOVE, categoryId = 1, name = "Action")
+
+        sync().await()
+
+        coVerify { api.publishOperations(emptyList(), any()) }
+    }
 }

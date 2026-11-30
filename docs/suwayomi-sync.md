@@ -47,9 +47,9 @@ Obras são sempre casadas por **(source, url)**, nunca por id (os ids são difer
   nomes comparados sem diferenciar maiúsculas/espaços). Os vínculos mangá↔categoria usam merge de
   três vias contra o estado do último sync, então uma remoção de um lado se propaga em vez de ser
   desfeita. A categoria *Default* do servidor e as categorias por regra do Karasu ficam de fora.
-  Apagar uma categoria nunca se propaga.
-- **Progresso.** Por capítulo (casado pela url do capítulo): lido em qualquer lado vira lido nos dois;
-  vale a maior página lida. Só avança — marcar como *não lido* num aparelho não se espalha.
+  Apagar uma categoria nunca se propaga (nem é publicado no log de operações).
+- **Progresso.** Por capítulo (casado pela url do capítulo), merge de três vias: marcar como lido ou *não lido* se
+  propaga; entre dois lados lidos ou avançando vale a maior página. Ver *Progresso de leitura: lido e não lido*.
 - **Fontes mescladas.** Tabela local `merged_manga` ↔ `GET/PUT /merged`. Merge de três vias, com a
   ordem (prioridade) e o flag de reserva. O servidor identifica a obra por `{sourceId, url}`; se ele
   não tem a obra, o `PUT` devolve 404 e o app pula aquela obra.
@@ -59,7 +59,7 @@ Obras são sempre casadas por **(source, url)**, nunca por id (os ids são difer
   servidor antes de baixar de uma fonte (como se *Preferir baixar do servidor* estivesse ligado);
   ele não proíbe o download da fonte, para que a leitura offline continue funcionando.
 
-Limitações conhecidas: como não há timestamp por alteração, o progresso só avança; categorias e mangás
+Limitações conhecidas: a página só avança; categorias e mangás
 precisam existir na biblioteca do servidor (`inLibrary`) para entrar no sync; fontes mescladas novas
 só trazem capítulos na próxima atualização da biblioteca.
 
@@ -134,7 +134,8 @@ O estado lido é comparado com o último estado combinado entre os dois lados (m
 lido propaga** nos dois sentidos e o capítulo não volta a ficar lido na sincronização seguinte. O "não lido" leva a
 página junto (volta ao início), a não ser que o outro lado tenha lido mais desde a última sincronização: leitura nova
 nunca é jogada fora por um "não lido" antigo. A **página continua só avançando**: o servidor arredonda a página que
-guarda para as que ele conhece, e seguir esse recuo comeria o ponto em que você parou.
+guarda para as que ele conhece, e seguir esse recuo comeria o ponto em que você parou. O log de operações (quem mudou por último)
+só decide um conflito quando um dos lados marcou como não lido; restaurar um backup não entra no log.
 
 ## Histórico e exclusões (nos dois sentidos)
 

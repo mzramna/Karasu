@@ -368,9 +368,11 @@ class SyncSuwayomiServer(
                 )
             }
             OpEntity.CATEGORY -> {
+                // Deleting a category never propagates, so it is not announced either.
+                if (op.action == OpAction.REMOVE) return null
                 val remoteId = categoryMap[op.categoryId]?.remoteId ?: return null
                 val name = getCategories.await().firstOrNull { it.id?.toLong() == op.categoryId }?.name ?: op.name
-                build("category:$remoteId", if (op.action == OpAction.REMOVE) null else buildJsonObject { put("name", name ?: "") })
+                build("category:$remoteId", buildJsonObject { put("name", name ?: "") })
             }
             OpEntity.CATEGORY_LINK -> {
                 val remoteId = categoryMap[op.categoryId]?.remoteId ?: return null
