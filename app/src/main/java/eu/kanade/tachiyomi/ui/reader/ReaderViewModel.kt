@@ -540,15 +540,8 @@ class ReaderViewModel(
     fun toggleBookmark(chapter: Chapter) {
         chapter.bookmark = !chapter.bookmark
         viewModelScope.launchNonCancellableIO {
-            updateChapter.await(
-                ChapterUpdate(
-                    id = chapter.id!!,
-                    read = chapter.read,
-                    bookmark = chapter.bookmark,
-                    lastPageRead = chapter.last_page_read.toLong(),
-                    pagesLeft = chapter.pages_left.toLong(),
-                )
-            )
+            // Only the bookmark: sending read/page too would log them as a reading change for the sync.
+            updateChapter.await(ChapterUpdate(id = chapter.id!!, bookmark = chapter.bookmark))
         }
     }
 
