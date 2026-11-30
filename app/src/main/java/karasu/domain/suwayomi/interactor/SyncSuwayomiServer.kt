@@ -189,7 +189,6 @@ class SyncSuwayomiServer(
         summary = Summary()
         approvedRemovals = approved
         held.clear()
-        val cursorBefore = preferences.lastOperationSeq().get()
         removedBecauseOfServer.clear()
         remoteLatest.clear()
         remoteAction.clear()
@@ -208,11 +207,10 @@ class SyncSuwayomiServer(
         part("extension repos") { syncExtensionRepos() }
         part("extensions") { syncExtensions() }
         part("operation log") { publishOperations() }
-        if (anyHeld()) {
-            // Something this run read is still to be acted on: read it again next time, and do not say it was applied.
-            preferences.lastOperationSeq().set(cursorBefore)
-        } else if (opsAvailable && summary.errors.isEmpty()) {
-            // Everything this run read has been applied: only now may the server forget it.
+        // Only when everything this run read has been applied: the cursor moves past it and the server may forget it.
+        // A run cut short, one with errors or one holding a removal reads the same operations again next time.
+        if (!anyHeld() && opsAvailable && summary.errors.isEmpty()) {
+            preferences.lastOperationSeq().set(pulledSeq)
             preferences.operationAckSeq().set(pulledSeq)
         }
         summary = summary.copy(heldRemovals = held.toList())
@@ -303,7 +301,6 @@ class SyncSuwayomiServer(
                 cursor = page.lastSeq
             }
             pulledSeq = cursor
-            preferences.lastOperationSeq().set(cursor)
         } catch (e: ServerApiException) {
             if (e.code != 404 && e.code != 405) throw e // an old server simply has no log
         }

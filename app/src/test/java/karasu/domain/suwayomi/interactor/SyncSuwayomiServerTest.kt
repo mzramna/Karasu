@@ -1,5 +1,6 @@
 package karasu.domain.suwayomi.interactor
 
+import org.junit.jupiter.api.Assertions.assertThrows
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import android.app.Application
@@ -830,5 +831,17 @@ class SyncSuwayomiServerTest {
 
         coVerify { updateChapter.awaitAll(listOf(ChapterUpdate(id = 10, lastPageRead = 7))) }
         coVerify(exactly = 0) { api.updateChapters(any()) }
+    }
+
+
+    @Test
+    fun `a sync cut short does not move the log cursor`() = runBlocking {
+        preferences.lastOperationSeq().set(5)
+        coEvery { api.operations(any(), any(), any()) } returns OperationsPage(lastSeq = 9, serverTime = 1, minSeq = 1)
+        coEvery { api.installedExtensions() } throws java.io.IOException("gone")
+
+        assertThrows(java.io.IOException::class.java) { runBlocking { sync().await() } }
+
+        assertEquals(5L, preferences.lastOperationSeq().get())
     }
 }
