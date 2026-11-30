@@ -15,6 +15,9 @@ name: Upstream sync and release
 #                                                          `workflow` scope. Only needed when upstream
 #                                                          changes files under .github/workflows,
 #                                                          which GITHUB_TOKEN is not allowed to push.
+#   Environment "release" (create it in the repository, with required reviewers): the release job waits
+#                                                          for approval before building and signing.
+# The merge commit carries [skip ci] so a push with SYNC_PAT does not also start build_push.yml.
 
 on:
   schedule:
@@ -61,7 +64,7 @@ jobs:
         id: merge
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -77,7 +80,7 @@ jobs:
             exit 0
           fi
 
-          if ! git merge --no-edit -m "Merge ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} into master" "upstream/${UPSTREAM_BRANCH}"; then
+          if ! git merge --no-edit -m "Merge ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} into master [skip ci]" "upstream/${UPSTREAM_BRANCH}"; then
             conflicts="$(git diff --name-only --diff-filter=U)"
             git merge --abort || true
 
@@ -134,6 +137,9 @@ jobs:
     needs: sync
     # Scheduled runs release only when upstream brought something; a manual run decides with the input.
     if: needs.sync.outputs.merged == 'true' || (github.event_name == 'workflow_dispatch' && inputs.release)
+    # Publishes upstream code unreviewed: the "release" environment (Settings > Environments, with required
+    # reviewers) must be created in the repository, otherwise GitHub creates it empty and nothing waits.
+    environment: release
     runs-on: ubuntu-latest
     env:
       SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
