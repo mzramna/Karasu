@@ -338,11 +338,9 @@ class SyncYatagarasuLibrary(
             // Apply synced tracking records (missing links or further reading progress).
             if (remoteManga.tracks.isNotEmpty()) {
                 val localTracks = getTrack.awaitAllByMangaId(mangaId)
-                // The table is unique per (manga, tracker): matching on media_id too would let the insert replace the local link.
-                val localTrackByTracker = localTracks.associateBy { it.sync_id.toInt() }
                 for (remoteTrack in remoteManga.tracks) {
                     if (remoteTrack.trackerId <= 0 || remoteTrack.remoteId <= 0L) continue
-                    val existingTrack = localTrackByTracker[remoteTrack.trackerId]
+                    val existingTrack = localTrackFor(localTracks, remoteTrack)
                     try {
                         if (existingTrack == null) {
                             val createdTrack = Track.create(remoteTrack.trackerId.toLong()).apply {
@@ -359,9 +357,7 @@ class SyncYatagarasuLibrary(
                                 finished_reading_date = remoteTrack.finishedReadingDate
                             }
                             insertTrack.await(createdTrack)
-                        } else if (existingTrack.media_id == remoteTrack.remoteId &&
-                            remoteTrack.lastChapterRead.toFloat() > existingTrack.last_chapter_read
-                        ) {
+                        } else if (advancesTrack(existingTrack, remoteTrack)) {
                             existingTrack.last_chapter_read = remoteTrack.lastChapterRead.toFloat()
                             if (remoteTrack.totalChapters > 0) {
                                 existingTrack.total_chapters = maxOf(
@@ -471,6 +467,14 @@ class SyncYatagarasuLibrary(
     }
 
     companion object {
+        /** The table is unique per (manga, tracker): matching on media_id too would let the insert replace the local link. */
+        internal fun localTrackFor(local: List<Track>, remote: SyncTrack) =
+            local.firstOrNull { it.sync_id.toInt() == remote.trackerId }
+
+        /** A local link to a different media wins: the hub's progress is about another entry. */
+        internal fun advancesTrack(local: Track, remote: SyncTrack) =
+            local.media_id == remote.remoteId && remote.lastChapterRead.toFloat() > local.last_chapter_read
+
         internal fun canRestoreTracker(optIn: Boolean, everLogged: Set<String>, isLogged: Boolean, trackerId: Long) =
             optIn && !isLogged && trackerId.toString() !in everLogged
     }
