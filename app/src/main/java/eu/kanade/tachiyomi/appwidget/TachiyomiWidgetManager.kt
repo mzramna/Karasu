@@ -6,17 +6,14 @@ import co.touchlab.kermit.Logger
 
 class TachiyomiWidgetManager {
 
-    // shortcut: widget refresh errors are only logged, so the widget can stay stale, upgrade if the system stops refusing the call (AppWidgetService SecurityException)
     suspend fun Context.init() {
-        try {
+        ignoringSecurityException {
             val manager = GlanceAppWidgetManager(this)
             if (manager.getGlanceIds(UpdatesGridGlanceWidget::class.java).isNotEmpty()) {
                 UpdatesGridGlanceWidget().loadData()
             }
-            refreshReleases()
-        } catch (e: SecurityException) {
-            Logger.w(e) { "Widget refresh refused by the system" }
         }
+        refreshReleases()
     }
 
     /**
@@ -27,13 +24,20 @@ class TachiyomiWidgetManager {
      * one that is a few seconds late.
      */
     suspend fun Context.refreshReleases() {
-        try {
+        ignoringSecurityException {
             val manager = GlanceAppWidgetManager(this)
             if (manager.getGlanceIds(ReleasesGlanceWidget::class.java).isNotEmpty()) {
                 ReleasesGlanceWidget().loadData()
             }
+        }
+    }
+
+    /** A widget that cannot be redrawn must never take the app down with it. */
+    private inline fun ignoringSecurityException(block: () -> Unit) {
+        try {
+            block()
         } catch (e: SecurityException) {
-            Logger.w(e) { "Releases widget refresh refused by the system" }
+            Logger.e(e) { "Unable to refresh a home screen widget" }
         }
     }
 }

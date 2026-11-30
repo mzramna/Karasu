@@ -29,6 +29,7 @@ import karasu.domain.chapter.models.ChapterUpdate
 import karasu.domain.extension.repo.interactor.CreateExtensionRepo
 import karasu.domain.extension.repo.interactor.DeleteExtensionRepo
 import karasu.domain.extension.repo.interactor.GetExtensionRepo
+import karasu.domain.extension.repo.normalizeRepoUrl
 import karasu.domain.history.interactor.GetHistory
 import karasu.domain.history.interactor.UpsertHistory
 import karasu.domain.operations.OpAction
@@ -739,20 +740,6 @@ class SyncSuwayomiServer(
     // region extension repositories
 
     /**
-     * The same repository whatever way it is spelled: with or without the index file name, and GitHub's two addresses for a
-     * file (`github.com/owner/repo/raw/ref/path` is `raw.githubusercontent.com/owner/repo/ref/path`; the server often keeps
-     * the first and the app the second).
-     */
-    private fun normalizeRepoUrl(url: String): String {
-        val trimmed = url.trim().trimEnd('/')
-            .removeSuffix("/index.min.json").removeSuffix("/index.json").removeSuffix("/index.pb").removeSuffix("/repo.json")
-            .trimEnd('/')
-        val github = GITHUB_RAW.matchEntire(trimmed) ?: return trimmed
-        val (owner, repo, ref, path) = github.destructured
-        return "https://raw.githubusercontent.com/$owner/$repo/$ref${if (path.isEmpty()) "" else "/$path"}"
-    }
-
-    /**
      * The server's own log of a repository, whatever way it spells the address: its newest operation, if the log has
      * one and it is a removal.
      */
@@ -770,7 +757,7 @@ class SyncSuwayomiServer(
     }
 
     /** Removed on this device after anything the server did with it. */
-    private fun removedHereByLog(base: String, indexUrl: String): Boolean {
+    private fun removedHereByLog(base: String): Boolean {
         if (!opsAvailable) return false
         val mine = operations.lastOp(OpEntity.EXTENSION_REPO, base) ?: return false
         if (mine.action != OpAction.REMOVE) return false
@@ -782,7 +769,10 @@ class SyncSuwayomiServer(
         val raw = preferences.extensionRepoSnapshot().get()
         if (raw.isBlank()) return null
         return try {
-            json.decodeFromString(ListSerializer(String.serializer()), raw).toSet()
+            val entries = json.decodeFromString(ListSerializer(String.serializer()), raw)
+            // Another spelling was written by a sync that took it for a second repository: it proves nothing about it.
+            val (kept, other) = entries.partition { normalizeRepoUrl(it) == it }
+            kept.toSet() - other.map(::normalizeRepoUrl).toSet()
         } catch (e: Exception) {
             Logger.w(e) { "Ignoring unreadable Suwayomi sync snapshot" }
             null // unreadable = first run: a union, which loses nothing
@@ -799,7 +789,7 @@ class SyncSuwayomiServer(
      */
     private suspend fun syncExtensionRepos() {
         val localByBase = getExtensionRepo.getAll().associate { normalizeRepoUrl(it.baseUrl) to it.baseUrl }
-        val remoteByBase = api.extensionStores().associateBy { normalizeRepoUrl(it) }
+        val remoteByBase = api.extensionStores().groupBy(::normalizeRepoUrl)
         val snapshot = loadRepoSnapshot()
 
         val local = localByBase.keys.toMutableSet()
@@ -844,7 +834,7 @@ class SyncSuwayomiServer(
                 }
             } else if (snapshot == null || base !in snapshot) {
                 addRemote(base)
-            } else if (winner(remoteKey(base), operations.latest(OpEntity.EXTENSION_REPO, name = base)) == Side.LOCAL) {
+            } else if (winner(remoteKey(base), operations.lastOp(OpEntity.EXTENSION_REPO, base)?.ts) == Side.LOCAL) {
                 addRemote(base) // removed on the server, but this device re-added it later
             } else if (preferences.applyRemoteDeletions().get() &&
                 allowRemoval(RemovalKind.EXTENSION_REPO, RemovalSide.THIS_DEVICE, "repo-here:$base", base)
@@ -855,22 +845,22 @@ class SyncSuwayomiServer(
             }
         }
         for (base in remoteByBase.keys - localByBase.keys) {
-            val indexUrl = remoteByBase.getValue(base)
-            if (removedHereByLog(base, indexUrl)) {
+            val indexUrls = remoteByBase.getValue(base)
+            if (removedHereByLog(base)) {
                 // the log says it: this device removed it after anything the server did with it
                 if (preferences.pushLocalDeletions().get() && allowRemoval(RemovalKind.EXTENSION_REPO, RemovalSide.SERVER, "repo-server:$base", base)) {
-                    api.removeExtensionStore(indexUrl)
+                    indexUrls.forEach { api.removeExtensionStore(it) }
                     remote -= base
                     removedRemote++
                 }
             } else if (snapshot == null || base !in snapshot) {
-                addLocal(base, indexUrl)
-            } else if (winner("repo:$indexUrl", operations.latest(OpEntity.EXTENSION_REPO, name = base)) == Side.REMOTE) {
-                addLocal(base, indexUrl) // removed here, but the server re-added it later
+                addLocal(base, indexUrls.first())
+            } else if (winner(remoteKey(base), operations.lastOp(OpEntity.EXTENSION_REPO, base)?.ts) == Side.REMOTE) {
+                addLocal(base, indexUrls.first()) // removed here, but the server re-added it later
             } else if (preferences.pushLocalDeletions().get() &&
                 allowRemoval(RemovalKind.EXTENSION_REPO, RemovalSide.SERVER, "repo-server:$base", base)
             ) {
-                api.removeExtensionStore(indexUrl)
+                indexUrls.forEach { api.removeExtensionStore(it) }
                 remote -= base
                 removedRemote++
             }
@@ -1413,8 +1403,5 @@ class SyncSuwayomiServer(
         const val MILLIS = 1000L
 
         const val OPERATIONS_PAGE = 1000
-
-        /** `https://github.com/{owner}/{repo}/raw/{ref}/{path}`, GitHub's second address for a raw file. */
-        val GITHUB_RAW = Regex("""^https://github\.com/([^/]+)/([^/]+)/raw/([^/]+)(?:/(.*))?$""")
     }
 }

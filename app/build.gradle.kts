@@ -19,7 +19,7 @@ fun runCommand(command: String): String {
 }
 
 @Suppress("PropertyName")
-val _versionName = "1.13.1"
+val _versionName = "1.14.2"
 val betaCount by lazy {
     val betaTags = runCommand("git tag -l --sort=refname v${_versionName}-b*")
 
@@ -61,7 +61,7 @@ android {
     }
     defaultConfig {
         applicationId = "eu.kanade.tachiyomi"
-        versionCode = 167
+        versionCode = 170
         versionName = _versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled = true

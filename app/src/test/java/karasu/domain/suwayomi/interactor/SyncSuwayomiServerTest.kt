@@ -39,6 +39,8 @@ import karasu.domain.extension.repo.model.ExtensionRepo
 import karasu.domain.history.interactor.GetHistory
 import karasu.domain.history.interactor.UpsertHistory
 import karasu.domain.category.interactor.UpdateCategories
+import karasu.domain.operations.OpAction
+import karasu.domain.operations.OpEntity
 import karasu.domain.operations.OperationLog
 import karasu.domain.manga.interactor.GetManga
 import karasu.domain.manga.interactor.InsertManga
@@ -55,6 +57,7 @@ import karasu.domain.suwayomi.models.RemovalSide
 import karasu.domain.suwayomi.models.OperationsPage
 import karasu.domain.suwayomi.models.DownloadPolicy
 import karasu.domain.suwayomi.models.MangaLookup
+import karasu.domain.suwayomi.models.ServerOperation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -545,6 +548,95 @@ class SyncSuwayomiServerTest {
         coVerify(exactly = 0) { api.addExtensionStore(any()) }
         coVerify(exactly = 0) { createExtensionRepo.await(any()) }
         assertEquals(0, summary.reposPulled + summary.reposPushed)
+    }
+
+    private val rawRepo = "https://raw.githubusercontent.com/keiyoushi/extensions/repo"
+    private val githubRepo = "https://github.com/keiyoushi/extensions/raw/repo"
+
+    private suspend fun assertRepositoriesUntouched() {
+        repeat(3) { sync().await() }
+
+        coVerify(exactly = 0) { api.addExtensionStore(any()) }
+        coVerify(exactly = 0) { createExtensionRepo.await(any()) }
+        coVerify(exactly = 0) { api.removeExtensionStore(any()) }
+        coVerify(exactly = 0) { deleteExtensionRepo.await(any()) }
+        assertEquals("""["$rawRepo"]""", preferences.extensionRepoSnapshot().get())
+    }
+
+    @Test
+    fun `github raw and raw githubusercontent spellings are the same repository`() = runBlocking {
+        preferences.applyRemoteDeletions().set(true)
+        preferences.pushLocalDeletions().set(true)
+        repos(local = listOf(rawRepo), remote = listOf("$githubRepo/index.pb"))
+
+        assertRepositoriesUntouched()
+    }
+
+    @Test
+    fun `an old snapshot in the github spelling removes nothing`() = runBlocking {
+        preferences.applyRemoteDeletions().set(true)
+        preferences.pushLocalDeletions().set(true)
+        repos(local = listOf(rawRepo), remote = listOf("$githubRepo/index.pb"), snapshot = """["$githubRepo"]""")
+
+        assertRepositoriesUntouched()
+    }
+
+    @Test
+    fun `an old snapshot with a github spelling proves no removal on either side`() = runBlocking {
+        preferences.applyRemoteDeletions().set(true)
+        preferences.pushLocalDeletions().set(true)
+        for (snapshot in listOf("""["$githubRepo"]""", """["$githubRepo","$rawRepo"]""")) {
+            repos(local = emptyList(), remote = listOf("$githubRepo/index.pb"), snapshot = snapshot)
+            sync().await()
+            repos(local = listOf(rawRepo), remote = emptyList(), snapshot = snapshot)
+            sync().await()
+        }
+
+        coVerify(exactly = 0) { api.removeExtensionStore(any()) }
+        coVerify(exactly = 0) { deleteExtensionRepo.await(any()) }
+        coVerify(exactly = 2) { createExtensionRepo.await("$githubRepo/index.pb") }
+        coVerify(exactly = 2) { api.addExtensionStore("$rawRepo/repo.json") }
+    }
+
+    @Test
+    fun `removing a repository removes every spelling the server has`() = runBlocking {
+        preferences.pushLocalDeletions().set(true)
+        repos(local = emptyList(), remote = listOf("$githubRepo/index.pb", "$rawRepo/repo.json"), snapshot = """["$rawRepo"]""")
+
+        val summary = sync().await()
+
+        coVerify(exactly = 1) { api.removeExtensionStore("$githubRepo/index.pb") }
+        coVerify(exactly = 1) { api.removeExtensionStore("$rawRepo/repo.json") }
+        assertEquals(1, summary.reposRemovedRemote)
+    }
+
+    @Test
+    fun `a removal recorded in the github spelling still counts`() = runBlocking {
+        preferences.pushLocalDeletions().set(true)
+        operations.record(OpEntity.EXTENSION_REPO, OpAction.REMOVE, name = githubRepo)
+        repos(local = emptyList(), remote = listOf("$githubRepo/index.pb"))
+
+        sync().await()
+
+        coVerify(exactly = 1) { api.removeExtensionStore("$githubRepo/index.pb") }
+        coVerify(exactly = 0) { createExtensionRepo.await(any()) }
+    }
+
+    @Test
+    fun `a repository the server added again under another spelling stays`() = runBlocking {
+        preferences.pushLocalDeletions().set(true)
+        operations.record(OpEntity.EXTENSION_REPO, OpAction.REMOVE, name = rawRepo)
+        repos(local = emptyList(), remote = listOf("$githubRepo/index.pb"), snapshot = """["$rawRepo"]""")
+        val later = operations.now() + 60_000
+        coEvery { api.operations(any(), any(), any()) } returns OperationsPage(
+            operations = listOf(ServerOperation("1", "other", later, OpEntity.EXTENSION_REPO, "repo:$rawRepo/repo.json", OpAction.SET)),
+            lastSeq = 1,
+        )
+
+        sync().await()
+
+        coVerify(exactly = 0) { api.removeExtensionStore(any()) }
+        coVerify(exactly = 1) { createExtensionRepo.await("$githubRepo/index.pb") }
     }
 
     @Test
