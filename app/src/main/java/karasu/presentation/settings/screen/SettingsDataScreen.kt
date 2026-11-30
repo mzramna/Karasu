@@ -454,7 +454,7 @@ object SettingsDataScreen : ComposableSettings() {
                 addAll(remoteBackupItems)
 
                 // Only listed when sync with the Suwayomi server is on.
-                *serverRestoreItems(context, scope, alertDialog).toTypedArray(),
+                addAll(serverRestoreItems(context, scope, alertDialog))
 
                 // Automatic backups
                 add(
