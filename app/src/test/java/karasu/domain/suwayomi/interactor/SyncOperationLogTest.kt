@@ -1,9 +1,14 @@
 package karasu.domain.suwayomi.interactor
 
+import karasu.data.suwayomi.ServerSyncApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
@@ -135,6 +140,82 @@ class SyncOperationLogTest {
         assertTrue(base in fresh.repoBases(), "kept")
         assertTrue(runBlocking { web.extensionStores() }.any { it.startsWith(base) }, "and shared: a first run only joins")
         runBlocking { web.removeExtensionStore("$base/repo.json") }
+    }
+
+    private val progressKey = "progress:${Live.SOURCE_ID}|${Live.mangaUrl(1)}|${Live.chapterUrl(1, 1)}"
+    private val historyKey = progressKey.replaceFirst("progress:", "history:")
+
+    private fun MockSuwayomiServer.last(key: String) =
+        operationLog().lastOrNull { it["key"]!!.jsonPrimitive.content == key }
+
+    private fun JsonObject.field(name: String) = this["value"]!!.jsonObject[name]?.jsonPrimitive?.content
+
+    /** The web (no device header, so the server logs it itself) puts the chapter back on [page]. */
+    private fun webSetsPage(server: MockSuwayomiServer, page: Int) = runBlocking {
+        val web = Live.api(primary = server.url)
+        var id = 0
+        web.forEachLibraryPage { works ->
+            works.flatMap { it.chapters }.firstOrNull { it.url == Live.chapterUrl(1, 1) }?.let { id = it.id }
+        }
+        web.updateChapters(listOf(ServerSyncApi.ChapterPatch(id, false, page)))
+    }
+
+    @Test
+    fun `progress the sync pushes to the server is written in its log`() {
+        assumeFalse(Live.isReal)
+        val server = freshServer()
+        val app = deviceOn(server, "phone")
+        app.addManga(1)
+        app.read(1, 1, read = false, page = 3)
+        app.sync()
+        later()
+        webSetsPage(server, 1)
+        assertEquals("1", server.last(progressKey)!!.field("lastPageRead"))
+        later()
+
+        app.sync() // the app is further: it puts the server back on page 3
+
+        val op = server.last(progressKey)!!
+        assertEquals("3", op.field("lastPageRead"), "the log says what the server has now: $op")
+        assertEquals(app.preferences.deviceId().get(), op["deviceId"]!!.jsonPrimitive.content)
+        assertEquals("true", op.field("fromSync"), "and that no user did it just now")
+        assertTrue(app.operations.all().isEmpty(), "published: ${app.operations.all()}")
+    }
+
+    @Test
+    fun `history the sync pushes to the server is written in its log`() {
+        assumeFalse(Live.isReal)
+        val server = freshServer()
+        val app = deviceOn(server, "phone")
+        app.addManga(1)
+        app.sync()
+        app.readAt(1, 1, 5_000_000L)
+        app.operations.remove(app.operations.pending().map { it.id }) // only the state comparison knows about it
+
+        app.sync()
+
+        val op = server.last(historyKey)
+        assertEquals("5000", op?.field("lastReadAt"), "${server.operationLog()}")
+        assertEquals("true", op?.field("fromSync"))
+    }
+
+    @Test
+    fun `a pushed change the user's own operation already tells is not logged twice`() {
+        assumeFalse(Live.isReal)
+        val server = freshServer(version = 2) // no compaction, so a duplicate would show
+        val app = deviceOn(server, "phone")
+        app.addManga(1)
+        app.sync()
+        app.read(1, 1, read = false, page = 3)
+        app.readAt(1, 1, 5_000_000L)
+
+        app.sync()
+
+        for (key in listOf(progressKey, historyKey)) {
+            val ops = server.operationLog().filter { it["key"]!!.jsonPrimitive.content == key }
+            assertEquals(1, ops.size, "$ops")
+            assertNull(ops.single().field("fromSync"), "it is the user's own")
+        }
     }
 
     @Test

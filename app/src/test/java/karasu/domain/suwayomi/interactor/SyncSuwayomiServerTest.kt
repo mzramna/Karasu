@@ -1,5 +1,7 @@
 package karasu.domain.suwayomi.interactor
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertThrows
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.Chapter
@@ -215,6 +217,41 @@ class SyncSuwayomiServerTest {
         coVerify { api.updateChapters(listOf(ServerSyncApi.ChapterPatch(1002, true, 5))) }
         assertEquals(1, summary.chaptersPulled)
         assertEquals(1, summary.chaptersPushed)
+    }
+
+    @Test
+    fun `a page pulled from the server keeps the pages left coherent with the chapter's total`() = runBlocking {
+        preferences.syncProgress().set(true)
+        coEvery { getChapter.awaitAllRaw(1L, false) } returns listOf(
+            chapter(10, "/server-knows"), // never opened here: the server's count is all there is
+            chapter(11, "/stale", page = 5).apply { pages_left = 31 }, // the server's count wins over the local one
+            chapter(12, "/local-knows", page = 2).apply { pages_left = 24 },
+            chapter(13, "/unknown", page = 2).apply { pages_left = 3 }, // the old total no longer holds the page
+        )
+        serverLibrary(
+            RemoteManga(
+                id = 100, sourceId = "3", url = "/m", categoryIds = emptySet(),
+                chapters = listOf(
+                    RemoteChapter(1, "/server-knows", lastPageRead = 6, pageCount = 26),
+                    RemoteChapter(2, "/stale", lastPageRead = 12, pageCount = 26),
+                    RemoteChapter(3, "/local-knows", lastPageRead = 12),
+                    RemoteChapter(4, "/unknown", lastPageRead = 9),
+                ),
+            ),
+        )
+
+        sync().await()
+
+        coVerify {
+            updateChapter.awaitAll(
+                listOf(
+                    ChapterUpdate(id = 10, lastPageRead = 6, pagesLeft = 20),
+                    ChapterUpdate(id = 11, lastPageRead = 12, pagesLeft = 14),
+                    ChapterUpdate(id = 12, lastPageRead = 12, pagesLeft = 14),
+                    ChapterUpdate(id = 13, lastPageRead = 9, pagesLeft = 0),
+                ),
+            )
+        }
     }
 
     @Test
@@ -834,7 +871,7 @@ class SyncSuwayomiServerTest {
 
         sync().await()
 
-        coVerify { updateChapter.awaitAll(listOf(ChapterUpdate(id = 10, lastPageRead = 7))) }
+        coVerify { updateChapter.awaitAll(listOf(ChapterUpdate(id = 10, lastPageRead = 7, pagesLeft = 0))) }
         coVerify(exactly = 0) { api.updateChapters(any()) }
     }
 
@@ -875,6 +912,29 @@ class SyncSuwayomiServerTest {
         assertEquals("", preferences.downloadedSnapshot().get())
     }
 
+
+    @Test
+    fun `what another device's sync pushed does not beat what the user did here before it`() = runBlocking {
+        preferences.syncProgress().set(true)
+        preferences.progressSnapshot().set("""{"3|/m":{"/c1":11}}""") // agreed: read, page 5
+        coEvery { getChapter.awaitAllRaw(1L, false) } returns listOf(chapter(10, "/c1")) // unmarked here
+        serverLibrary(RemoteManga(7, "3", "/m", emptySet(), listOf(RemoteChapter(70, "/c1", isRead = true, lastPageRead = 3))))
+        operations.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 10)
+        coEvery { api.operations(any(), any(), any()) } returns OperationsPage(
+            lastSeq = 1, serverTime = operations.now(), minSeq = 1,
+            operations = listOf(
+                ServerOperation(
+                    "1", "other", operations.now() + 60_000, OpEntity.PROGRESS, "progress:3|/m|/c1", OpAction.SET,
+                    buildJsonObject { put("read", true); put("lastPageRead", 3); put("fromSync", true) },
+                ),
+            ),
+        )
+
+        sync().await()
+
+        coVerify { api.updateChapters(listOf(ServerSyncApi.ChapterPatch(70, false, 0))) }
+        coVerify(exactly = 0) { updateChapter.awaitAll(any()) }
+    }
 
     @Test
     fun `deleting a category is not published`() = runBlocking {

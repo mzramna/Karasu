@@ -203,12 +203,15 @@ class RecentMangaHolder(
                 }
             }
             item.chapter.id != item.mch.chapter.id -> readLastText(!moreVisible)
-            item.chapter.last_page_read > 0 && !item.chapter.read -> context.timeSpanFromNow(MR.strings.read_, item.mch.history.last_read) +
-                "\n" + itemView.context.getString(
-                MR.strings.page_x_of_y,
-                item.chapter.last_page_read + 1,
-                item.chapter.pages_left + item.chapter.last_page_read,
-            )
+            item.chapter.last_page_read > 0 && !item.chapter.read -> {
+                val page = item.chapter.last_page_read + 1
+                val pageText = if (item.chapter.pages_left > 0) {
+                    itemView.context.getString(MR.strings.page_x_of_y, page, item.chapter.pages_left + item.chapter.last_page_read)
+                } else {
+                    itemView.context.getString(MR.strings.page_, page)
+                }
+                context.timeSpanFromNow(MR.strings.read_, item.mch.history.last_read) + "\n" + pageText
+            }
             else -> context.timeSpanFromNow(MR.strings.read_, item.mch.history.last_read)
         }
         if ((context as? Activity)?.isDestroyed != true) {

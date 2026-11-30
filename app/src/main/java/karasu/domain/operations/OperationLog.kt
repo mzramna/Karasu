@@ -48,6 +48,8 @@ data class LocalOp(
     /** The category name at the time (needed to describe a deletion or a rename). */
     val name: String? = null,
     val published: Boolean = false,
+    /** The sync changed this on the server; it is told to the log but is not an action of the user. */
+    val fromSync: Boolean = false,
 ) {
     /** What the operation is about, so a newer one on the same thing replaces an unpublished older one. */
     val target: String
@@ -103,6 +105,17 @@ class OperationLog(
         }
     }
 
+    /** Keeps what the sync wrote on the server until it is published. [SyncOrigin] does not apply here. */
+    fun recordFromSync(drafts: List<LocalOp>) {
+        if (drafts.isEmpty()) return
+        val ops = drafts.map { it.copy(id = UUID.randomUUID().toString(), fromSync = true) }
+        synchronized(lock) {
+            val targets = ops.mapTo(mutableSetOf()) { it.target }
+            // the user's own operation stays: it is what settles a conflict
+            save(load().filterNot { it.fromSync && it.target in targets } + ops)
+        }
+    }
+
     fun all(): List<LocalOp> = synchronized(lock) { load() }
 
     fun pending(): List<LocalOp> = all().filterNot { it.published }.sortedBy { it.ts }
@@ -133,7 +146,8 @@ class OperationLog(
         name: String? = null,
     ): Long? =
         all().filter {
-            it.entity == entity &&
+            !it.fromSync &&
+                it.entity == entity &&
                 (chapterId == null || it.chapterId == chapterId) &&
                 (mangaId == null || it.mangaId == mangaId) &&
                 (categoryId == null || it.categoryId == categoryId) &&
@@ -143,7 +157,7 @@ class OperationLog(
     /** Old entries only help to settle a conflict, and a conflict cannot reach back past the last sync. */
     fun prune(olderThanMillis: Long = RETENTION_MS) {
         val limit = clock() - olderThanMillis
-        synchronized(lock) { save(load().filter { !it.published || it.ts >= limit }.takeLast(MAX_ENTRIES)) }
+        synchronized(lock) { save(load().filter { !it.published || it.ts >= limit }) }
     }
 
     private fun load(): List<LocalOp> {
@@ -157,11 +171,17 @@ class OperationLog(
     }
 
     private fun save(ops: List<LocalOp>) {
-        preferences.operationLog().set(json.encodeToString(serializer, ops.takeLast(MAX_ENTRIES)))
+        // Each kind has its own cap, so a big first sync cannot push the user's operations out.
+        // shortcut: a run pushing more than MAX_SYNC_ENTRIES chapters logs only the last ones; publish per page if that shows up.
+        var userExcess = ops.count { !it.fromSync } - MAX_ENTRIES
+        var syncExcess = ops.count { it.fromSync } - MAX_SYNC_ENTRIES
+        val kept = ops.filter { if (it.fromSync) syncExcess-- <= 0 else userExcess-- <= 0 }
+        preferences.operationLog().set(json.encodeToString(serializer, kept))
     }
 
     private companion object {
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         const val MAX_ENTRIES = 3000
+        const val MAX_SYNC_ENTRIES = 10_000
     }
 }

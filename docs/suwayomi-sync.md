@@ -178,6 +178,12 @@ reais** (os dois lados mudaram a mesma coisa): **vale a operação mais recente*
 sincronização grava não é registrado como ação do usuário. Sem registro de um lado, ou com um servidor sem log, valem
 as regras anteriores.
 
+O servidor não registra o que chega de um aparelho (`X-Karasu-Device`), então o que a própria sincronização muda nele
+(progresso e histórico) também é publicado pelo app, depois que o servidor aceita a mudança, com `"fromSync": true` no
+`value` e o horário em que a rodada terminou de ler o log. Essas operações provam o estado do servidor, mas **não decidem
+conflitos** em nenhum aparelho. Quando uma operação do usuário ainda não publicada já descreve a mudança, só ela é enviada
+(a não ser que o servidor fosse descartá-la por ser mais antiga que a que ele guarda).
+
 ## Repositórios de extensões
 
 O app e o servidor mantêm a **união** dos repositórios de extensões (GraphQL `extensionStores`, `addExtensionStore`,

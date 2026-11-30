@@ -125,7 +125,7 @@ internal object ServerGraphQl {
               genre
               status
               categories { nodes { id } }
-              chapters { nodes { id url name chapterNumber scanlator uploadDate sourceOrder isRead lastPageRead lastReadAt } }
+              chapters { nodes { id url name chapterNumber scanlator uploadDate sourceOrder isRead lastPageRead lastReadAt pageCount } }
             }
             pageInfo { hasNextPage }
           }
@@ -169,6 +169,8 @@ data class RemoteChapter(
     val scanlator: String? = null,
     val uploadDate: Long = 0,
     val sourceOrder: Int = 0,
+    /** -1 while the server has not fetched the pages. */
+    val pageCount: Int = -1,
 )
 
 /** A manga of the server's library, identified for matching by [sourceId] + [url], never by [id]. */

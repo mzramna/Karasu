@@ -32,6 +32,7 @@ import karasu.domain.extension.repo.interactor.GetExtensionRepo
 import karasu.domain.extension.repo.normalizeRepoUrl
 import karasu.domain.history.interactor.GetHistory
 import karasu.domain.history.interactor.UpsertHistory
+import karasu.domain.operations.LocalOp
 import karasu.domain.operations.OpAction
 import karasu.domain.operations.OpEntity
 import karasu.domain.operations.OperationLog
@@ -66,6 +67,8 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -192,6 +195,7 @@ class SyncSuwayomiServer(
         removedBecauseOfServer.clear()
         remoteLatest.clear()
         remoteAction.clear()
+        remoteHeld.clear()
         serverAcknowledges = false
         opsAvailable = false
         clockOffset = 0
@@ -239,6 +243,12 @@ class SyncSuwayomiServer(
 
     /** What that latest change was (SET or REMOVE), per key: the log says what happened, not just when. */
     private val remoteAction = mutableMapOf<String, String>()
+
+    /** The newest operation per key made by anyone else, syncs included: the server drops an older one for the same key. */
+    private val remoteHeld = mutableMapOf<String, Long>()
+
+    /** This device's time when the log had been read: newer than everything seen, older than anything done afterwards. */
+    private var pulledAt = 0L
 
     /** True when the server speaks log version 3: it acknowledges, compacts and understands gzip. */
     private var serverAcknowledges = false
@@ -289,6 +299,9 @@ class SyncSuwayomiServer(
                     summary = summary.copy(logReset = true)
                 }
                 page.operations.filter { it.deviceId != mine }.forEach {
+                    remoteHeld.merge(it.key, it.ts, ::maxOf)
+                    // What a sync wrote is not something a user just did, so it settles no conflict.
+                    if ((it.value as? JsonObject)?.containsKey(FROM_SYNC) == true) return@forEach
                     if (remoteLatest[it.key]?.let { known -> it.ts >= known } != false) {
                         remoteLatest[it.key] = it.ts
                         remoteAction[it.key] = it.action
@@ -301,6 +314,7 @@ class SyncSuwayomiServer(
                 cursor = page.lastSeq
             }
             pulledSeq = cursor
+            pulledAt = operations.now()
         } catch (e: ServerApiException) {
             if (e.code != 404 && e.code != 405) throw e // an old server simply has no log
         }
@@ -321,6 +335,33 @@ class SyncSuwayomiServer(
 
     private fun historyKey(manga: Manga, chapterUrl: String) = "history:${manga.source}|${manga.url}|$chapterUrl"
 
+    /** A change the sync made on the server, with the key the log knows it by. */
+    private class Pushed(val key: String, val op: LocalOp)
+
+    private fun pushed(entity: String, action: String, chapterId: Long, key: String) =
+        Pushed(key, LocalOp(entity = entity, action = action, chapterId = chapterId))
+
+    /**
+     * The server does not log what a device writes, so the device has to: called once the server accepted [changes].
+     * One the user's own pending operation already tells is left to it, unless the server would drop that one as older
+     * than what its log holds.
+     *
+     * shortcut: a user operation made elsewhere before this run read the log, and published after it, is older than ours,
+     * so the server drops it; fixing that takes a server that does not compact it away under a fromSync one.
+     */
+    private fun logPushed(changes: List<Pushed>) {
+        if (!opsAvailable || changes.isEmpty()) return
+        val mine = operations.pending().filterNot { it.fromSync }.associateBy { it.target }
+        operations.recordFromSync(
+            changes.mapNotNull { change ->
+                val held = remoteHeld[change.key]?.minus(clockOffset)
+                val own = mine[change.op.target]
+                if (own != null && (held == null || own.ts >= held)) return@mapNotNull null
+                change.op.copy(ts = maxOf(pulledAt, held ?: 0L))
+            },
+        )
+    }
+
     /**
      * Tells the server what this device's user did, dated when they did it, so the other devices can
      * settle their own conflicts against it. An operation that points at something that no longer
@@ -333,20 +374,25 @@ class SyncSuwayomiServer(
         if (pending.isEmpty()) return
         val device = preferences.ensureDeviceId()
         val categoryMap = loadCategoryMap()
-        val out = pending.mapNotNull { describe(it, device, categoryMap) }
-        api.publishOperations(out, gzip = serverAcknowledges)
-        // the server has them now, and its log is the record from here on
-        operations.remove(pending.map { it.id })
+        // a first sync can push more chapters than the server takes in one request
+        for (batch in pending.chunked(OPERATIONS_PAGE)) {
+            val out = batch.mapNotNull { describe(it, device, categoryMap) }
+            api.publishOperations(out, gzip = serverAcknowledges)
+            // the server has them now, and its log is the record from here on
+            operations.remove(batch.map { it.id })
+        }
         operations.prune()
     }
 
     private suspend fun describe(
-        op: karasu.domain.operations.LocalOp,
+        op: LocalOp,
         device: String,
         categoryMap: Map<Long, MappedCategory>,
     ): ServerOperation? {
-        fun build(key: String, value: JsonElement?) =
-            ServerOperation(op.id, device, op.ts + clockOffset, op.entity, key, op.action, value)
+        fun build(key: String, value: JsonElement?): ServerOperation {
+            val marked = if (op.fromSync) JsonObject((value as? JsonObject).orEmpty() + (FROM_SYNC to JsonPrimitive(true))) else value
+            return ServerOperation(op.id, device, op.ts + clockOffset, op.entity, key, op.action, marked)
+        }
 
         val chapter = op.chapterId?.let { getChapter.awaitById(it) }
         val mangaId = op.mangaId ?: chapter?.manga_id
@@ -929,6 +975,8 @@ class SyncSuwayomiServer(
         api.forEachLibraryPage { page ->
             val remotePatches = mutableListOf<ServerSyncApi.ChapterPatch>()
             val historyPuts = mutableListOf<HistoryEntry>()
+            val progressOps = mutableListOf<Pushed>()
+            val historyOps = mutableListOf<Pushed>()
             for (remote in page) {
                 val key = SyncMath.mangaKey(remote.sourceId, remote.url)
                 if (key in heldWorks) continue
@@ -942,25 +990,27 @@ class SyncSuwayomiServer(
                     newLinkSnapshot[key] = names
                 }
                 if (progress) {
-                    val (p, q, agreed) = reconcileProgress(manga, remote, remotePatches, progressSnapshot[key].orEmpty())
+                    val (p, q, agreed) = reconcileProgress(manga, remote, remotePatches, progressOps, progressSnapshot[key].orEmpty())
                     pulled += p
                     pushed += q
                     if (agreed.isNotEmpty()) newProgressSnapshot[key] = agreed
                 }
                 if (history) {
                     val patched = remotePatches.mapTo(mutableSetOf()) { it.chapterId }
-                    val (l, r, agreed) = reconcileHistory(manga, remote, historySnapshot[key].orEmpty(), patched, historyPuts)
+                    val (l, r, agreed) = reconcileHistory(manga, remote, historySnapshot[key].orEmpty(), patched, historyPuts, historyOps)
                     historyPulled += l
                     historyPushed += r
                     if (agreed.isNotEmpty()) newHistorySnapshot[key] = agreed
                 }
             }
             if (remotePatches.isNotEmpty()) api.updateChapters(remotePatches)
+            logPushed(progressOps)
             // After the patches: changing the page read makes the server stamp the chapter with
             // "now", and the history entry has to be written over that, not under it.
             if (history && historyPuts.isNotEmpty()) {
                 try {
                     api.putHistory(historyPuts)
+                    logPushed(historyOps)
                 } catch (e: ServerApiException) {
                     // A server from before the history existed answers "no such route". The rest of
                     // the library (categories, progress) is not its fault and must still be done.
@@ -1241,6 +1291,7 @@ class SyncSuwayomiServer(
         manga: Manga,
         remote: RemoteManga,
         patches: MutableList<ServerSyncApi.ChapterPatch>,
+        pushedOps: MutableList<Pushed>,
         base: Map<String, Int>,
     ): Triple<Int, Int, Map<String, Int>> {
         val mangaId = manga.id!!
@@ -1269,14 +1320,19 @@ class SyncSuwayomiServer(
 
             if (merged != localState) {
                 val pageChanged = merged.lastPageRead != localState.lastPageRead
+                // The lists show "page lastPageRead + 1 of lastPageRead + pagesLeft"; 0 means the total is unknown.
+                val total = listOf(remoteChapter.pageCount, if (chapter.pages_left > 0) chapter.pages_left + chapter.last_page_read else 0)
+                    .firstOrNull { it > merged.lastPageRead }
                 updates += ChapterUpdate(
                     id = chapterId,
                     read = merged.read.takeIf { it != localState.read },
                     lastPageRead = merged.lastPageRead.toLong().takeIf { pageChanged },
+                    pagesLeft = (total?.minus(merged.lastPageRead) ?: 0).toLong().takeIf { pageChanged && !merged.read },
                 )
             }
             if (merged != remoteState) {
                 patches += ServerSyncApi.ChapterPatch(remoteChapter.id, merged.read, merged.lastPageRead)
+                pushedOps += pushed(OpEntity.PROGRESS, OpAction.SET, chapterId, progressKey(manga, chapter.url))
                 queued++
             }
             if (merged.read || merged.lastPageRead > 0) agreed[chapter.url] = with(SyncMath) { merged.pack() }
@@ -1298,6 +1354,7 @@ class SyncSuwayomiServer(
         base: Map<String, Long>,
         patchedRemoteIds: Set<Int>,
         puts: MutableList<HistoryEntry>,
+        pushedOps: MutableList<Pushed>,
     ): Triple<Int, Int, Map<String, Long>> {
         val mangaId = manga.id!!
         val remoteByUrl = remote.chapters.associateBy { it.url }
@@ -1342,7 +1399,11 @@ class SyncSuwayomiServer(
             }
             if (outcome.changeRemote || remoteChapter.id in patchedRemoteIds) {
                 puts += HistoryEntry(remoteChapter.id.toLong(), outcome.result)
-                if (outcome.changeRemote) pushed++
+                if (outcome.changeRemote) {
+                    val action = if (outcome.result > 0) OpAction.SET else OpAction.REMOVE
+                    pushedOps += pushed(OpEntity.HISTORY, action, chapterId, historyKey(manga, chapter.url))
+                    pushed++
+                }
             }
             if (outcome.result > 0) agreed[chapter.url] = outcome.result
         }
@@ -1425,6 +1486,9 @@ class SyncSuwayomiServer(
 
         /** Karasu keeps history times in milliseconds, the server in seconds. */
         const val MILLIS = 1000L
+
+        /** Marks, in a published value, an operation the sync made rather than the user. */
+        const val FROM_SYNC = "fromSync"
 
         const val OPERATIONS_PAGE = 1000
     }

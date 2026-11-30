@@ -44,6 +44,19 @@ class OperationLogTest {
     }
 
     @Test
+    fun `a big sync does not push the user's operations out, and is itself capped`() = runBlocking {
+        val log = OperationLog(enabledPreferences()) { 100L }
+        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 0)
+
+        log.recordFromSync((1L..10_001L).map { LocalOp(entity = OpEntity.PROGRESS, action = OpAction.SET, chapterId = it) })
+
+        val (synced, user) = log.all().partition { it.fromSync }
+        assertEquals(listOf(0L), user.map { it.chapterId })
+        assertEquals(10_000, synced.size)
+        assertNull(log.latest(OpEntity.PROGRESS, chapterId = 10_001), "what the sync did settles no conflict")
+    }
+
+    @Test
     fun `the last operation on a repository says whether it was added or removed`() = runBlocking {
         var now = 100L
         val log = OperationLog(enabledPreferences()) { now }
