@@ -126,12 +126,11 @@ class KoreaderApi(
     }
 
     /**
-     * Treats HTTP 503 as reachable because wake-on-request proxies return a 503 splash page while
-     * starting the container — [executeWithWakeRetry] will wait for it to finish waking up.
+     * Only 2xx counts: a 503 means the origin is not serving, so the alternative address is tried.
      */
     private suspend fun isReachable(base: String): Boolean = try {
         val req = Request.Builder().url("$base/api/health").headers(headers()).get().build()
-        probeClient.newCall(req).await().use { it.code in 200..299 || it.code == 503 }
+        probeClient.newCall(req).await().use { it.code in 200..299 }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
