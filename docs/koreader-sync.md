@@ -202,6 +202,12 @@ them would silently reset every existing configuration.
 - After restoring a backup the shelf still holds the old ids. Those entries stop matching and are
   ignored on pull, then pruned and re-uploaded under the new ids on the next sync.
 
+## Tracker logins
+
+*Sync tracker login tokens* (off by default) sends tracker tokens to the server and restores them on trackers never
+logged in on the receiving device. Passwords and sessions are never sent: **you have to sign in to your trackers again
+on each device.** Leave it off if the server address is plain http.
+
 ## Using the Suwayomi server as the shelf
 
 Instead of a separate container, the shelf can live on the Suwayomi-Server fork already used for sync. Turn on
