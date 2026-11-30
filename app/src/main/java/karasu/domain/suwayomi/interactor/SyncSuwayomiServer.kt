@@ -56,6 +56,8 @@ import karasu.domain.suwayomi.models.RemovalKind
 import karasu.domain.suwayomi.models.RemovalSide
 import karasu.domain.suwayomi.models.ServerOperation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -178,7 +180,9 @@ class SyncSuwayomiServer(
     suspend fun await(approvedRemovals: Set<String>? = null): Summary {
         if (!api.isEnabled) return Summary()
         // Everything this run writes locally is somebody else's change arriving, not the user's own.
-        return withContext(SyncOrigin()) { run(approvedRemovals) }
+        // One run at a time across instances (the factory makes one per call, and the auto and manual jobs are different
+        // unique works): two first syncs would each import the same works and categories.
+        return runLock.withLock { withContext(SyncOrigin()) { run(approvedRemovals) } }
     }
 
     private suspend fun run(approved: Set<String>?): Summary {
@@ -1398,6 +1402,8 @@ class SyncSuwayomiServer(
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
+
+        val runLock = Mutex()
 
         /** Karasu keeps history times in milliseconds, the server in seconds. */
         const val MILLIS = 1000L

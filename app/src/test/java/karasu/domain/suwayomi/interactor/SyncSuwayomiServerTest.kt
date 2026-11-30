@@ -58,6 +58,9 @@ import karasu.domain.suwayomi.models.OperationsPage
 import karasu.domain.suwayomi.models.DownloadPolicy
 import karasu.domain.suwayomi.models.MangaLookup
 import karasu.domain.suwayomi.models.ServerOperation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -794,5 +797,20 @@ class SyncSuwayomiServerTest {
     }
 
     // endregion
-}
 
+    @Test
+    fun `two syncs never run at the same time`() = runBlocking {
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { api.downloadPolicy() } coAnswers {
+            peak.accumulateAndGet(running.incrementAndGet()) { a, b -> maxOf(a, b) }
+            kotlinx.coroutines.delay(50)
+            running.decrementAndGet()
+            DownloadPolicy.SERVER_AND_CLIENTS
+        }
+
+        listOf(sync(), sync()).map { s -> async(Dispatchers.Default) { s.await() } }.awaitAll()
+
+        assertEquals(1, peak.get())
+    }
+}
