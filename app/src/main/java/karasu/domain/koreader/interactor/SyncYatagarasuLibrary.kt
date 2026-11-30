@@ -334,10 +334,11 @@ class SyncYatagarasuLibrary(
             // Apply synced tracking records (missing links or further reading progress).
             if (remoteManga.tracks.isNotEmpty()) {
                 val localTracks = getTrack.awaitAllByMangaId(mangaId)
-                val localTrackByKey = localTracks.associateBy { it.sync_id.toInt() to it.media_id }
+                // The table is unique per (manga, tracker): matching on media_id too would let the insert replace the local link.
+                val localTrackByTracker = localTracks.associateBy { it.sync_id.toInt() }
                 for (remoteTrack in remoteManga.tracks) {
                     if (remoteTrack.trackerId <= 0 || remoteTrack.remoteId <= 0L) continue
-                    val existingTrack = localTrackByKey[remoteTrack.trackerId to remoteTrack.remoteId]
+                    val existingTrack = localTrackByTracker[remoteTrack.trackerId]
                     try {
                         if (existingTrack == null) {
                             val createdTrack = Track.create(remoteTrack.trackerId.toLong()).apply {
@@ -354,7 +355,9 @@ class SyncYatagarasuLibrary(
                                 finished_reading_date = remoteTrack.finishedReadingDate
                             }
                             insertTrack.await(createdTrack)
-                        } else if (remoteTrack.lastChapterRead.toFloat() > existingTrack.last_chapter_read) {
+                        } else if (existingTrack.media_id == remoteTrack.remoteId &&
+                            remoteTrack.lastChapterRead.toFloat() > existingTrack.last_chapter_read
+                        ) {
                             existingTrack.last_chapter_read = remoteTrack.lastChapterRead.toFloat()
                             if (remoteTrack.totalChapters > 0) {
                                 existingTrack.total_chapters = maxOf(
