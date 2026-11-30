@@ -28,3 +28,4 @@ CLAUDE.md
 graphify-out/
 PLANO.md
 docs/
+__pycache__/
