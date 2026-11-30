@@ -172,4 +172,17 @@ class KoreaderApiTest {
         assertTrue(KoreaderApi.isTransientWakeException(IOException("wrapped", ConnectException("refused"))))
         assertFalse(KoreaderApi.isTransientWakeException(IOException("HTTP 500")))
     }
+
+    @Test
+    fun `POST is only resent when it surely never ran`() {
+        assertTrue(KoreaderApi.canRetry("POST", 502))
+        assertTrue(KoreaderApi.canRetry("POST", 503))
+        assertFalse(KoreaderApi.canRetry("POST", 504))
+        assertFalse(KoreaderApi.canRetry("POST", 522))
+        assertTrue(KoreaderApi.canRetry("GET", 504))
+        assertFalse(KoreaderApi.canRetry("GET", 500))
+        assertTrue(KoreaderApi.canRetry("POST", IOException("w", ConnectException("refused"))))
+        assertFalse(KoreaderApi.canRetry("POST", SocketTimeoutException("timeout")))
+        assertTrue(KoreaderApi.canRetry("GET", SocketTimeoutException("timeout")))
+    }
 }

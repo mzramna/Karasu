@@ -159,12 +159,13 @@ class KoreaderApi(
     ): Response {
         var attempt = 0
         while (true) {
+            val request = requestBuilder()
             val response = try {
-                client.newCall(requestBuilder()).await()
+                client.newCall(request).await()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                if (attempt < WAKE_RETRY_DELAYS_MS.size && isTransientWakeException(e)) {
+                if (attempt < WAKE_RETRY_DELAYS_MS.size && canRetry(request.method, e)) {
                     delay(WAKE_RETRY_DELAYS_MS[attempt])
                     attempt++
                     continue
@@ -172,7 +173,7 @@ class KoreaderApi(
                 throw e
             }
 
-            if (isWakeStatusCode(response.code) && attempt < WAKE_RETRY_DELAYS_MS.size) {
+            if (canRetry(request.method, response.code) && attempt < WAKE_RETRY_DELAYS_MS.size) {
                 response.close()
                 delay(WAKE_RETRY_DELAYS_MS[attempt])
                 attempt++
@@ -535,6 +536,21 @@ class KoreaderApi(
 
         internal fun isWakeStatusCode(code: Int): Boolean =
             code == 502 || code == 503 || code == 504 || code in 521..524
+
+        /** A POST that timed out or got 504 may already have been applied: it is only resent when it surely never ran. */
+        internal fun canRetry(method: String, code: Int): Boolean =
+            isWakeStatusCode(code) && (method != "POST" || code == 502 || code == 503)
+
+        internal fun canRetry(method: String, e: Throwable): Boolean {
+            if (!isTransientWakeException(e)) return false
+            if (method != "POST") return true
+            var cur: Throwable? = e
+            while (cur != null) {
+                if (cur is ConnectException) return true
+                cur = cur.cause
+            }
+            return false
+        }
 
         internal fun isTransientWakeException(e: Throwable): Boolean {
             var cur: Throwable? = e
