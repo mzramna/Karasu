@@ -110,6 +110,8 @@
     <string name="yata_companion_section">Sincronização e downloads</string>
     <string name="yata_sync_library">Sincronizar biblioteca, progresso e extensões</string>
     <string name="yata_sync_library_summary">Reconciliação bidirecional de categorias, progresso de leitura, fontes mescladas e repositórios. Com a sincronização Suwayomi também ligada, repositórios e categorias podem passar de um servidor ao outro</string>
+    <string name="yata_sync_tracker_tokens">Sincronizar tokens de login dos rastreadores</string>
+    <string name="yata_sync_tracker_tokens_summary">Envia os tokens ao servidor e os restaura em rastreadores nunca logados neste aparelho. Senhas nunca são enviadas. Deixe desligado se o endereço do servidor for http simples</string>
     <string name="yata_prefer_server_downloads">Preferir downloads CBZ do servidor</string>
     <string name="yata_prefer_server_downloads_summary">Baixa capítulos já salvos no Yatagarasu/Suwayomi antes de consultar a fonte na web</string>
     <string name="yata_acquire_via_server">Baixar capítulos faltantes pelo servidor</string>

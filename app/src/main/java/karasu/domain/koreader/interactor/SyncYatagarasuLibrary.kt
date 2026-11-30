@@ -167,15 +167,19 @@ class SyncYatagarasuLibrary(
             )
         }
         val nowMs = System.currentTimeMillis()
-        val loggedTrackers = trackManager.services
-            .filter { it.isLogged }
+        val sendTokens = preferences.syncTrackerTokens().get()
+        val logged = trackManager.services.filter { it.isLogged }
+        // Remembers accounts that were already here, so logging out later is never undone by a restore.
+        trackPreferences.everLoggedTrackers().let { it.set(it.get() + logged.map { svc -> svc.id.toString() }) }
+        val loggedTrackers = logged
             .map { svc ->
                 SyncTrackerAccount(
                     trackerId = svc.id.toInt(),
                     name = svc::class.simpleName.orEmpty(),
                     username = svc.getUsername(),
-                    password = svc.getPassword(),
-                    token = trackPreferences.trackToken(svc).get(),
+                    // The hub is usually plain http on the LAN: never the password, the token only on opt-in.
+                    password = "",
+                    token = if (sendTokens) trackPreferences.trackToken(svc).get() else "",
                     authExpired = trackPreferences.trackAuthExpired(svc).get(),
                     updatedAt = nowMs,
                 )
@@ -418,17 +422,15 @@ class SyncYatagarasuLibrary(
             }
         }
 
-        // 5. Restore logged-in tracker accounts from the hub when not logged in locally.
+        // 5. Restore tracker accounts from the hub, only on opt-in and only for trackers never logged in here.
+        val everLogged = trackPreferences.everLoggedTrackers().get()
         for (acc in merged.trackerAccounts) {
             if (acc.authExpired) continue
             if (acc.token.isBlank() && acc.username.isBlank()) continue
             val service = trackManager.getService(acc.trackerId.toLong()) ?: continue
-            if (service.isLogged) continue
+            if (!canRestoreTracker(sendTokens, everLogged, service.isLogged, service.id)) continue
             if (acc.username.isNotBlank()) {
                 trackPreferences.trackUsername(service).set(acc.username)
-            }
-            if (acc.password.isNotBlank()) {
-                trackPreferences.trackPassword(service).set(acc.password)
             }
             if (acc.token.isNotBlank()) {
                 trackPreferences.trackToken(service).set(acc.token)
@@ -466,6 +468,11 @@ class SyncYatagarasuLibrary(
             missingExtensions = missingLabels.size,
             totalLibraryManga = finalKeys.size,
         )
+    }
+
+    companion object {
+        internal fun canRestoreTracker(optIn: Boolean, everLogged: Set<String>, isLogged: Boolean, trackerId: Long) =
+            optIn && !isLogged && trackerId.toString() !in everLogged
     }
 
     private fun naturalKey(sourceId: Long, url: String) = "$sourceId|$url"

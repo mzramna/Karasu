@@ -926,6 +926,8 @@
     <string name="yata_companion_section">Companion sync &amp; downloads</string>
     <string name="yata_sync_library">Sync library, progress &amp; extensions</string>
     <string name="yata_sync_library_summary">Bidirectional reconcile of categories, read state, merged sources and extension repos. With Suwayomi sync also on, repositories and categories can be carried from one server to the other</string>
+    <string name="yata_sync_tracker_tokens">Sync tracker login tokens</string>
+    <string name="yata_sync_tracker_tokens_summary">Sends tracker tokens to the server and restores them on trackers never logged in on this device. Passwords are never sent. Leave off if the server address is plain http</string>
     <string name="yata_prefer_server_downloads">Prefer CBZ downloads from server</string>
     <string name="yata_prefer_server_downloads_summary">Copy chapters already downloaded on Yatagarasu/Suwayomi over LAN before hitting the web source</string>
     <string name="yata_acquire_via_server">Acquire missing chapters via server</string>

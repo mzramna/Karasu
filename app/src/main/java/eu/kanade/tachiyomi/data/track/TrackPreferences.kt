@@ -21,7 +21,13 @@ class TrackPreferences(
         trackUsername(sync).set(username)
         trackPassword(sync).set(password)
         trackAuthExpired(sync).set(false)
+        if (username.isNotEmpty() || password.isNotEmpty()) {
+            everLoggedTrackers().let { it.set(it.get() + sync.id.toString()) }
+        }
     }
+
+    /** Trackers that were ever logged in on this device: a logout from them is deliberate and must survive library sync. */
+    fun everLoggedTrackers() = preferenceStore.getStringSet(Preference.appStateKey("tracker_ever_logged"), emptySet())
 
     fun trackToken(sync: TrackService) = preferenceStore.getString(trackToken(sync.id), "")
 

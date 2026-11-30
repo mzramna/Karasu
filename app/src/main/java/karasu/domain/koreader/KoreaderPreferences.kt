@@ -35,6 +35,12 @@ class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
     /** Bidirectional sync of library, categories, read progress, merged sources and extension repos. */
     fun syncLibrary() = preferenceStore.getBoolean("yata_sync_library", false)
 
+    /**
+     * Send tracker login tokens to the hub and restore them on trackers never logged in here. Off by default:
+     * the hub is usually plain http on the LAN. Passwords are never sent.
+     */
+    fun syncTrackerTokens() = preferenceStore.getBoolean("yata_sync_tracker_tokens", false)
+
     /** Pull already-downloaded CBZ chapters directly from Yatagarasu/Suwayomi over LAN before hitting the web source. */
     fun preferServerDownloads() = preferenceStore.getBoolean("yata_prefer_server_downloads", false)
 

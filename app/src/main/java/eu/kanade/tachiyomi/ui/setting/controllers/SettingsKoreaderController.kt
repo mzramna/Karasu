@@ -148,6 +148,11 @@ class SettingsKoreaderController : SettingsLegacyController() {
                 summaryRes = MR.strings.yata_sync_library_summary
             }
             switchPreference {
+                bindTo(koreaderPreferences.syncTrackerTokens())
+                titleRes = MR.strings.yata_sync_tracker_tokens
+                summaryRes = MR.strings.yata_sync_tracker_tokens_summary
+            }
+            switchPreference {
                 bindTo(koreaderPreferences.preferServerDownloads())
                 titleRes = MR.strings.yata_prefer_server_downloads
                 summaryRes = MR.strings.yata_prefer_server_downloads_summary
