@@ -38,8 +38,8 @@ object OpAction {
  */
 @Serializable
 data class LocalOp(
-    val id: String,
-    val ts: Long,
+    val id: String = "",
+    val ts: Long = 0,
     val entity: String,
     val action: String,
     val chapterId: Long? = null,
@@ -88,12 +88,18 @@ class OperationLog(
         mangaId: Long? = null,
         categoryId: Long? = null,
         name: String? = null,
-    ) {
-        if (currentCoroutineContext()[SyncOrigin] != null) return
-        val op = LocalOp(UUID.randomUUID().toString(), clock(), entity, action, chapterId, mangaId, categoryId, name)
+    ) = recordAll(listOf(LocalOp(entity = entity, action = action, chapterId = chapterId, mangaId = mangaId, categoryId = categoryId, name = name)))
+
+    /** Records a batch in one load and one save of the log; each draft gets its id and time here. */
+    suspend fun recordAll(drafts: List<LocalOp>) {
+        if (drafts.isEmpty() || currentCoroutineContext()[SyncOrigin] != null) return
+        // Nothing reads the log while the sync is off, and this is called for every page turned.
+        if (!preferences.enabled().get()) return
+        val now = clock()
+        val ops = drafts.map { it.copy(id = UUID.randomUUID().toString(), ts = now) }
         synchronized(lock) {
-            val all = load().filterNot { !it.published && it.target == op.target } + op
-            save(all)
+            val targets = ops.mapTo(mutableSetOf()) { it.target }
+            save(load().filterNot { !it.published && it.target in targets } + ops)
         }
     }
 

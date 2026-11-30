@@ -2,6 +2,7 @@ package karasu.domain.chapter.interactor
 
 import karasu.domain.chapter.ChapterRepository
 import karasu.domain.chapter.models.ChapterUpdate
+import karasu.domain.operations.LocalOp
 import karasu.domain.operations.OpAction
 import karasu.domain.operations.OpEntity
 import karasu.domain.operations.OperationLog
@@ -16,8 +17,9 @@ class UpdateChapter(
 
     /** Only what the sync compares: the read flag and the page. A rename or a bookmark is not progress. */
     private suspend fun record(updates: List<ChapterUpdate>) {
-        updates.filter { it.read != null || it.lastPageRead != null }.forEach {
-            operations?.record(OpEntity.PROGRESS, OpAction.SET, chapterId = it.id)
-        }
+        operations?.recordAll(
+            updates.filter { it.read != null || it.lastPageRead != null }
+                .map { LocalOp(entity = OpEntity.PROGRESS, action = OpAction.SET, chapterId = it.id) },
+        )
     }
 }

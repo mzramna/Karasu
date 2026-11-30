@@ -9,9 +9,19 @@ import org.junit.jupiter.api.Test
 
 class OperationLogTest {
 
+    private fun enabledPreferences() = ServerPreferences(InMemoryPreferenceStore()).apply { enabled().set(true) }
+
+    @Test
+    fun `nothing is recorded while the sync is off`() = runBlocking {
+        val log = OperationLog(ServerPreferences(InMemoryPreferenceStore())) { 100L }
+        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 1)
+
+        assertEquals(emptyList<LocalOp>(), log.all())
+    }
+
     @Test
     fun `the target tells two extension repos apart`() = runBlocking {
-        val log = OperationLog(ServerPreferences(InMemoryPreferenceStore())) { 100L }
+        val log = OperationLog(enabledPreferences()) { 100L }
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://a/repo")
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://b/repo")
 
@@ -22,7 +32,7 @@ class OperationLogTest {
 
     @Test
     fun `operations the server confirmed are forgotten and the others stay`() = runBlocking {
-        val log = OperationLog(ServerPreferences(InMemoryPreferenceStore())) { 100L }
+        val log = OperationLog(enabledPreferences()) { 100L }
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://a/repo")
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://b/repo")
         val sent = log.pending().first { it.name == "https://a/repo" }
@@ -36,7 +46,7 @@ class OperationLogTest {
     @Test
     fun `the last operation on a repository says whether it was added or removed`() = runBlocking {
         var now = 100L
-        val log = OperationLog(ServerPreferences(InMemoryPreferenceStore())) { now }
+        val log = OperationLog(enabledPreferences()) { now }
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://a/repo")
         now = 200L
         log.record(OpEntity.EXTENSION_REPO, OpAction.REMOVE, name = "https://a/repo")

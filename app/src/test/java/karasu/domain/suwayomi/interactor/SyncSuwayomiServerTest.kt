@@ -121,6 +121,7 @@ class SyncSuwayomiServerTest {
     fun setUp() {
         every { api.isEnabled } returns true
         coEvery { api.downloadPolicy() } returns DownloadPolicy.SERVER_AND_CLIENTS
+        preferences.enabled().set(true)
         preferences.applyRemoteDeletions().set(false)
         preferences.syncMergedSources().set(false)
         preferences.syncCategories().set(false)

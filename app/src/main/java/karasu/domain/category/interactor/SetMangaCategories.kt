@@ -3,6 +3,7 @@ package karasu.domain.category.interactor
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
 import karasu.domain.category.CategoryRepository
 import karasu.domain.manga.MangaRepository
+import karasu.domain.operations.LocalOp
 import karasu.domain.operations.OpAction
 import karasu.domain.operations.OpEntity
 import karasu.domain.operations.OperationLog
@@ -23,8 +24,11 @@ class SetMangaCategories(
         mangaRepository.setCategories(id, categories)
         if (before != null) {
             val after = categories.toSet()
-            (after - before).forEach { operations?.record(OpEntity.CATEGORY_LINK, OpAction.SET, mangaId = id, categoryId = it) }
-            (before - after).forEach { operations?.record(OpEntity.CATEGORY_LINK, OpAction.REMOVE, mangaId = id, categoryId = it) }
+            fun link(action: String, categoryId: Long) =
+                LocalOp(entity = OpEntity.CATEGORY_LINK, action = action, mangaId = id, categoryId = categoryId)
+            operations?.recordAll(
+                (after - before).map { link(OpAction.SET, it) } + (before - after).map { link(OpAction.REMOVE, it) },
+            )
         }
     }
     suspend fun awaitAll(mangaIds: List<Long>, mangaCategories: List<MangaCategory>) =
