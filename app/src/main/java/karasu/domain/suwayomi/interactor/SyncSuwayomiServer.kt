@@ -630,12 +630,12 @@ class SyncSuwayomiServer(
             var blocked = false
             if (outcome.changeRemote) {
                 for (e in remote.filter { it.sourceId !in staying }) {
-                    if (!allowRemoval(RemovalKind.MERGED_SOURCE, RemovalSide.SERVER, "merged-server:$key|${e.sourceId}", "${manga.safeTitle()}: source ${e.sourceId}")) blocked = true
+                    if (!allowRemoval(RemovalKind.MERGED_SOURCE, RemovalSide.SERVER, "merged-server:$key|${e.sourceId}", "${manga.safeTitle()}: ${sourceName(e.sourceId)}")) blocked = true
                 }
             }
             if (outcome.changeLocal) {
                 for (e in local.filter { it.sourceId !in staying }) {
-                    if (!allowRemoval(RemovalKind.MERGED_SOURCE, RemovalSide.THIS_DEVICE, "merged-here:$key|${e.sourceId}", "${manga.safeTitle()}: source ${e.sourceId}")) blocked = true
+                    if (!allowRemoval(RemovalKind.MERGED_SOURCE, RemovalSide.THIS_DEVICE, "merged-here:$key|${e.sourceId}", "${manga.safeTitle()}: ${sourceName(e.sourceId)}")) blocked = true
                 }
             }
             if (blocked) {
@@ -663,6 +663,10 @@ class SyncSuwayomiServer(
         saveMergedSnapshot(newSnapshot)
         summary = summary.copy(mergedPulled = pulled, mergedPushed = pushed)
     }
+
+    /** The source's name for a person to read; its id when this device does not know it. */
+    private fun sourceName(sourceId: String): String =
+        SyncMath.parseSourceId(sourceId)?.let(sourceManager::get)?.name?.takeIf { it.isNotBlank() } ?: "source $sourceId"
 
     private suspend fun applyMergedLocally(mangaId: Long, ownSource: Long, desired: List<MergedEntry>) {
         val current = mergedSources.await(mangaId)

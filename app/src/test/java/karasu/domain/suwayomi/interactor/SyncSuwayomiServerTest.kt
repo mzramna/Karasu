@@ -58,6 +58,9 @@ import karasu.domain.suwayomi.models.RemovalSide
 import karasu.domain.suwayomi.models.OperationsPage
 import karasu.domain.suwayomi.models.DownloadPolicy
 import karasu.domain.suwayomi.models.MangaLookup
+import karasu.domain.suwayomi.models.MergedSource
+import karasu.domain.suwayomi.models.MangaRef
+import karasu.domain.suwayomi.models.MergedGroup
 import karasu.domain.suwayomi.models.ServerOperation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -932,5 +935,21 @@ class SyncSuwayomiServerTest {
         sync().await()
 
         coVerify(exactly = 0) { updateChapter.awaitAll(any()) }
+    }
+
+    @Test
+    fun `a merged source waiting for approval is named, or shown by id when unknown`() = runBlocking {
+        preferences.syncMergedSources().set(true)
+        preferences.mergedSnapshot().set("""{"3|/m":[{"sourceId":"5","url":"/a"},{"sourceId":"6","url":"/b"}]}""")
+        coEvery { api.mergedGroups() } returns listOf(
+            MergedGroup(primary = MangaRef("3", "/m"), sources = listOf(MergedSource("5", "/a"), MergedSource("6", "/b", 1))),
+        )
+        val known = mockk<eu.kanade.tachiyomi.source.Source> { every { name } returns "MangaDex" }
+        every { sourceManager.get(5L) } returns known
+        every { sourceManager.get(6L) } returns null
+
+        val summary = sync().await(approvedRemovals = emptySet())
+
+        assertEquals(listOf("Title: MangaDex", "Title: source 6"), summary.heldRemovals.map { it.label })
     }
 }
