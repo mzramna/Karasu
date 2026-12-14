@@ -1,9 +1,17 @@
+<!-- Sumi: an outline icon, like the rest. The page's corner is cut on the diagonal, with no fold
+     drawn inside it: at the button's 18dp any fold (5 or 6 of 24 wide, stroke 2 or 1.75) closed
+     up into a filled triangle, because its three strokes leave under 2px of room between them.
+     A cut corner has no inside to close, so it reads the same at every size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
   <path
-      android:pathData="M13.586,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V8.414c0,-0.265 -0.105,-0.52 -0.293,-0.707l-5.414,-5.414C14.105,2.105 13.851,2 13.586,2zM8.5,18h-1C7.224,18 7,17.776 7,17.5v-1C7,16.224 7.224,16 7.5,16h1C8.776,16 9,16.224 9,16.5v1C9,17.776 8.776,18 8.5,18zM8.5,14h-1C7.224,14 7,13.776 7,13.5v-1C7,12.224 7.224,12 7.5,12h1C8.776,12 9,12.224 9,12.5v1C9,13.776 8.776,14 8.5,14zM16,18h-4c-0.552,0 -1,-0.448 -1,-1v0c0,-0.552 0.448,-1 1,-1h4c0.552,0 1,0.448 1,1v0C17,17.552 16.552,18 16,18zM16,14h-4c-0.552,0 -1,-0.448 -1,-1v0c0,-0.552 0.448,-1 1,-1h4c0.552,0 1,0.448 1,1v0C17,13.552 16.552,14 16,14zM13,9V3.5L18.5,9H13z"
-      android:fillColor="#000"/>
+      android:pathData="M13.5,3H6.5C5.67,3 5,3.67 5,4.5v15C5,20.33 5.67,21 6.5,21h11c0.83,0 1.5,-0.67 1.5,-1.5V8.5zM8.5,12h7M8.5,15.5h7M8.5,8.5h3"
+      android:fillColor="#00000000"
+      android:strokeWidth="1.75"
+      android:strokeColor="#000"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"/>
 </vector>

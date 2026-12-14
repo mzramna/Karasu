@@ -245,7 +245,7 @@
     <string name="untrusted">Não confiar</string>
     <string name="custom_range">Transferir personalizado</string>
     <string name="updates_covers_genres_desc">Atualizar capas, géneros, descrição e informação sobre o estado de lançamento do mangá</string>
-    <string name="open_in_webview">Abra em webview</string>
+    <string name="open_in_webview">Abrir no WebView</string>
     <string name="true_32bit_color">32-bit color</string>
     <string name="skip_read_chapters">Pular capítulos lidos</string>
     <string name="refresh_tracking_metadata">Atualizar metadados do monitoramento</string>
@@ -307,6 +307,12 @@
     <string name="date_added">Data de adição</string>
     <string name="latest_chapter">Último capítulo</string>
     <string name="no_results_found">Nenhum resultado encontrado</string>
+    <string name="no_extensions_here">Nenhuma extensão por aqui ainda. Adicione um repositório de extensões e elas aparecem aqui.</string>
+    <string name="no_extension_languages">Nenhum idioma ainda. Adicione um repositório de extensões e os idiomas aparecem aqui.</string>
+    <string name="nothing_to_migrate">Nada para migrar. As séries da biblioteca aparecem aqui, agrupadas por fonte.</string>
+    <string name="global_search_start">Digite um título para buscar em todas as fontes de uma vez.</string>
+    <string name="search_settings_start">Digite uma palavra para achar qualquer configuração.</string>
+    <string name="no_sources_yet">Nenhuma fonte ainda. Instale extensões em Navegar e elas aparecem aqui.</string>
     <string name="local_source_help_guide">Guia de fonte local</string>
     <string name="check_site_in_web">Verifique o site no WebView</string>
     <string name="obsolete">Obsoleto</string>
@@ -850,7 +856,7 @@
     <string name="date">Data</string>
     <string name="descending">Descendente</string>
     <string name="clear_database_source_item_count">%1$d itens que não estão na biblioteca no banco de dados</string>
-    <string name="database_clean">Base de dados limpa</string>
+    <string name="database_clean">Base de dados limpa. Entradas fora da biblioteca que só ocupam espaço aparecem aqui.</string>
     <string name="select_inverse">Seleção inversa</string>
     <string name="clear_history">Eliminar histórico</string>
     <string name="clear_history_completed">Histórico eliminado</string>
@@ -1083,4 +1089,9 @@
     <string name="untrusted_extension_message">Extensões maliciosas podem ler qualquer credencial de login armazenada ou executar código arbitrário.\n\nAo confiar nesta extensão, aceita esses riscos.</string>
     <string name="pref_hardware_bitmap_threshold">Limiar personalizado de bitmap em hardware</string>
     <string name="pref_hardware_bitmap_threshold_summary">Se o leitor carregar uma imagem em branco reduzir incrementalmente o limiar.\nEscolhido: %s</string>
+    <string name="category_layout_vertical">Categorias: lista vertical</string>
+    <string name="category_layout_horizontal">Categorias: separadores horizontais</string>
+    <string name="category_layout_title">Mostrar categorias como</string>
+    <string name="category_layout_tabs">Horizontal: separadores no topo</string>
+    <string name="category_layout_list">Vertical: uma lista só, a descer</string>
 </resources>

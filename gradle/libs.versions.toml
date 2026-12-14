@@ -12,11 +12,11 @@ shizuku = "13.1.5"
 sqlite = "2.5.1"
 sqldelight = "2.2.1"
 junit = "5.11.3"
-robolectric = "4.14.1"
+robolectric = "4.18.1"
 kermit = "2.0.5"
 koin = "4.0.4"
 leakcanary = "2.14"
-voyager = "1.1.0-beta03"
+voyager = "2.2.21-1.10.3"
 
 [libraries]
 aboutlibraries = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutlibraries" }
@@ -65,7 +65,7 @@ mlkit-text-recognition-korean = { module = "com.google.mlkit:text-recognition-ko
 mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkit-translate" }
 mpandroidchart = { module = "com.github.PhilJay:MPAndroidChart", version = "v3.1.0" }
 java-nat-sort = { module = "com.github.gpanther:java-nat-sort", version = "natural-comparator-1.1" }
-jsoup = { module = "org.jsoup:jsoup", version = "1.21.2" }
+jsoup = { module = "org.jsoup:jsoup", version = "1.23.2" }
 junit-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
 junit-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
 junit-vintage = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "junit" }

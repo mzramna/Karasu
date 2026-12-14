@@ -1,5 +1,12 @@
 package karasu.presentation.library
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import eu.kanade.tachiyomi.util.isTablet
+import karasu.presentation.component.EmptyScreen
+import karasu.presentation.theme.LocalInkStyle
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import karasu.presentation.KarasuListScaffold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -7,11 +14,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.Card
@@ -32,6 +39,7 @@ import karasu.domain.manga.failures.FailureCause
 import karasu.domain.manga.failures.causeOf
 import karasu.domain.manga.failures.interactor.BrokenSource
 import karasu.i18n.MR
+import karasu.presentation.theme.inkTitleMedium
 
 /**
  * The sources that stopped working, grouped by source rather than by manga.
@@ -47,28 +55,30 @@ fun BrokenSourcesScreen(
     onRetryUpdate: () -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
+    val listState = rememberLazyListState()
+    KarasuListScaffold(title = stringResource(MR.strings.broken_sources), listState = listState) { innerPadding ->
+    if (sources.isEmpty()) {
+        // The crow with its line, the same empty state as every other list.
+        EmptyScreen(
+            image = Icons.Outlined.CheckCircle,
+            message = stringResource(MR.strings.broken_sources_none),
+            isTablet = isTablet(),
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+        )
+        return@KarasuListScaffold
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding(),
+            .padding(innerPadding),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Column {
                 Text(
-                    text = stringResource(MR.strings.broken_sources),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                )
-                Text(
-                    text = stringResource(
-                        if (sources.isEmpty()) {
-                            MR.strings.broken_sources_none
-                        } else {
-                            MR.strings.broken_sources_explainer
-                        },
-                    ),
+                    text = stringResource(MR.strings.broken_sources_explainer),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -85,6 +95,7 @@ fun BrokenSourcesScreen(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -97,15 +108,16 @@ private fun BrokenSourceCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = if (LocalInkStyle.current) 16.dp else 12.dp),
+        shape = if (LocalInkStyle.current) RoundedCornerShape(16.dp) else CardDefaults.shape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (LocalInkStyle.current) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
         Column(modifier = Modifier.padding(vertical = 12.dp)) {
             Text(
                 text = source.sourceName,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.inkTitleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Text(
@@ -228,7 +240,7 @@ private fun BreakageKind.label() = when (this) {
 }
 
 /** Null when there is nothing useful to add beyond the raw message. */
-private fun FailureCause.label() = when (this) {
+internal fun FailureCause.label() = when (this) {
     FailureCause.OUTDATED_EXTENSION -> MR.strings.broken_cause_outdated_extension
     FailureCause.SOURCE_REFUSED -> MR.strings.broken_cause_source_refused
     FailureCause.UNKNOWN -> null

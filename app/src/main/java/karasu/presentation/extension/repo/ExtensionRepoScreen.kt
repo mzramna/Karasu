@@ -1,5 +1,8 @@
 package karasu.presentation.extension.repo
 
+import karasu.presentation.component.ink.InkAlertDialog
+import karasu.presentation.core.enterAlwaysCollapsedAppBarScrollBehavior
+import karasu.presentation.theme.LocalInkStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,7 +10,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExtensionOff
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,14 +63,20 @@ class ExtensionRepoScreen(
 
         var inputText by remember { mutableStateOf("") }
         val listState = rememberLazyListState()
+        val ink = LocalInkStyle.current
 
         KarasuScaffold(
             onNavigationIconClicked = onBackPress,
             title = title,
-            appBarType = AppBarType.SMALL,
-            scrollBehavior = enterAlwaysAppBarScrollBehavior(
-                canScroll = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
-            ),
+            // Design A opens on a big Mincho title; the large bar needs the collapsing behaviour.
+            appBarType = if (ink) AppBarType.LARGE else AppBarType.SMALL,
+            scrollBehavior = if (ink) {
+                enterAlwaysCollapsedAppBarScrollBehavior(listState)
+            } else {
+                enterAlwaysAppBarScrollBehavior(
+                    canScroll = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 },
+                )
+            },
             actions = {
                 ToolTipButton(
                     toolTipLabel = stringResource(MR.strings.refresh),
@@ -159,7 +167,7 @@ class ExtensionRepoScreen(
         newRepo: ExtensionRepo,
         onMigrate: () -> Unit,
     ): Unit = dialog { cont ->
-        AlertDialog(
+        InkAlertDialog(
             onDismissRequest = { cont.cancel() },
             confirmButton = {
                 TextButton(
@@ -189,7 +197,7 @@ class ExtensionRepoScreen(
         repoToDelete: String,
         screenModel: ExtensionRepoScreenModel,
     ): Unit = dialog { cont ->
-        AlertDialog(
+        InkAlertDialog(
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(

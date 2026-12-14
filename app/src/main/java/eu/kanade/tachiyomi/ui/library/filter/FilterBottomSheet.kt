@@ -25,6 +25,13 @@ import eu.kanade.tachiyomi.ui.library.LibraryGroup
 import eu.kanade.tachiyomi.ui.library.LibraryMangaItem
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import eu.kanade.tachiyomi.util.view.InkNavPill
+import eu.kanade.tachiyomi.util.view.InkReveal
+import eu.kanade.tachiyomi.util.view.InkShapes
+import eu.kanade.tachiyomi.util.system.getResourceColor
+import androidx.core.view.updateLayoutParams
+import android.graphics.drawable.GradientDrawable
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.withIOContext
@@ -37,6 +44,7 @@ import eu.kanade.tachiyomi.util.view.isCollapsed
 import eu.kanade.tachiyomi.util.view.isExpanded
 import eu.kanade.tachiyomi.util.view.isHidden
 import eu.kanade.tachiyomi.util.view.setText
+import eu.kanade.tachiyomi.util.view.showInk
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -113,6 +121,138 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
     private var libraryRecycler: View? = null
     var controller: LibraryController? = null
     private var bottomBarHeight = 0
+    private val inkStyle = context.isInkStyle()
+    private var lastState = BottomSheetBehavior.STATE_HIDDEN
+    private var draggedFromOpen = false
+
+    /** Sumi: where the ink's top edge is while the sheet rises, from the sheet's top (0 at rest). */
+    var inkTop = 0f
+        private set
+
+    private val barLoc = IntArray(2)
+    private val sheetLoc = IntArray(2)
+
+    /** Sumi: the bottom pill and its view, when this sheet comes out of it. */
+    private fun barPill(): Pair<View, InkNavPill>? {
+        if (!inkStyle || controller?.isSubClass != false) return null
+        val nav = controller?.activityBinding?.bottomNav ?: return null
+        val pill = nav.background as? InkNavPill ?: return null
+        if (!nav.isShown || nav.width == 0) return null
+        return nav to pill
+    }
+
+    /** Sumi: the top of the bottom pill, in this sheet's coordinates, or null when there is none. */
+    private fun barTop(): Float? {
+        val (nav, pill) = barPill() ?: return null
+        nav.getLocationOnScreen(barLoc)
+        getLocationOnScreen(sheetLoc)
+        return (barLoc[1] + pill.pillTop - sheetLoc[1]).toFloat()
+    }
+
+    /**
+     * Sumi: the sheet is drawn only down into the bar, never below it, so it reads as ink that
+     * comes out of the bar and goes back into it.
+     */
+    override fun draw(canvas: android.graphics.Canvas) {
+        val top = barTop()
+        if (top == null) {
+            super.draw(canvas)
+            return
+        }
+        // While the ink rises its shape is the whole sheet: before it has any size, nothing.
+        if (revealing && revealClip.isEmpty) return
+        val save = canvas.save()
+        // Down into the bar only as far as the bar's top corners are still round, so the sheet
+        // covers them while they square off, and never the bar's icons.
+        val join = barPill()?.second?.join ?: 1f
+        val into = max(2.dpToPx.toFloat(), InkShapes.BAR * (1f - join))
+        // Nor above the ink while it rises.
+        canvas.clipRect(0f, max(0f, inkTop), width.toFloat(), top + into)
+        // The reveal clips by outline, which some renderers skip: then the sheet showed for a
+        // frame as a dark block with square corners over the cards. The canvas clip always holds.
+        if (revealing) canvas.clipPath(revealClip)
+        super.draw(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    /** Sumi: the rising ink's outline, kept to clip the drawing by, while the sheet comes out. */
+    private var revealing = false
+    private val revealClip = android.graphics.Path()
+    private val revealBounds = android.graphics.RectF()
+
+    /**
+     * Sumi: while the ink rises, the bar's top hairline opens under its feet, so the ink flows
+     * out of the bar and does not stand on a line. Once it is out, [syncInk]'s join opens it.
+     */
+    private fun openBarUnderInk() {
+        val (nav, pill) = barPill() ?: return
+        if (!revealing || revealClip.isEmpty) {
+            pill.sheetOpening = null
+            return
+        }
+        revealClip.computeBounds(revealBounds, true)
+        nav.getLocationOnScreen(barLoc)
+        getLocationOnScreen(sheetLoc)
+        val shift = (sheetLoc[0] - barLoc[0]).toFloat()
+        pill.sheetOpening = revealBounds.left + shift to revealBounds.right + shift
+    }
+
+    /**
+     * Sumi: joins the bottom pill to the sheet as much as the sheet stands above it, and tells
+     * the library, so the category pill rides on the ink.
+     */
+    fun syncInk() {
+        if (!inkStyle) return
+        val bar = barPill()
+        val top = barTop()
+        val hidden = sheetBehavior.isHidden() && sheetBehavior?.state != BottomSheetBehavior.STATE_SETTLING
+        val above = if (top == null || !isShown || hidden) 0f else top - inkTop
+        bar?.second?.join = (above / InkShapes.BAR).coerceIn(0f, 1f)
+        invalidate()
+        controller?.updateHopperY()
+    }
+
+    /**
+     * Sumi: the risen ink as a surface for the category pill to sit on, in the parent's
+     * coordinates, or null while the sheet is hidden or still inside the bar.
+     */
+    fun inkSurface(): android.graphics.RectF? {
+        if (!inkStyle || !isShown || sheetBehavior.isHidden()) return null
+        // Before the ink has any shape, or while its top is still measured from a sheet that
+        // has not come on screen (above the sheet's own top), there is nothing to sit on.
+        if ((revealing && revealClip.isEmpty) || inkTop < 0f) return null
+        val top = barTop() ?: return null
+        if (top - inkTop < 40.dpToPx) return null
+        return android.graphics.RectF(x, y + inkTop, x + width, y + top)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (inkStyle) post { syncInk() }
+    }
+
+    override fun onDetachedFromWindow() {
+        // The bar outlives the library: give it back its round corners.
+        barPill()?.second?.join = 0f
+        barPill()?.second?.sheetOpening = null
+        controller?.activityBinding?.bottomNav?.background?.let { (it as? InkNavPill)?.join = 0f }
+        super.onDetachedFromWindow()
+    }
+
+    /** Sumi: a raised ink card with a hairline, as wide as the bottom pill, in place of the flat sheet. */
+    private fun inkShape() {
+        val radius = InkShapes.BAR_SHEET
+        background = GradientDrawable().apply {
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            setColor(context.getResourceColor(R.attr.colorPrimaryVariant))
+            setStroke(1.dpToPx, context.getResourceColor(R.attr.colorOutlineVariant))
+        }
+        elevation = 0f
+        updateLayoutParams<MarginLayoutParams> {
+            marginStart = 16.dpToPx
+            marginEnd = 16.dpToPx
+        }
+    }
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -125,6 +265,7 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
         fullFilterButton = binding.filterButton
         sheetBehavior = BottomSheetBehavior.from(this)
         sheetBehavior?.isHideable = true
+        if (inkStyle) inkShape()
         this.controller = controller
         libraryRecycler = controller.binding.libraryGridRecycler.recycler
         libraryRecycler?.post {
@@ -139,12 +280,64 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
                     this@FilterBottomSheet.controller?.updateFilterSheetY()
                     binding.pill.alpha = (1 - max(0f, progress)) * 0.25f
                     updateRootPadding(progress)
+                    syncInk()
                 }
 
                 override fun onStateChanged(p0: View, state: Int) {
+                    // Sumi: coming out of hiding, the sheet rises as ink instead of sliding in whole.
+                    if (inkStyle && lastState == BottomSheetBehavior.STATE_HIDDEN &&
+                        state != BottomSheetBehavior.STATE_HIDDEN
+                    ) {
+                        // The ink starts inside the bar, so nothing rides on it yet.
+                        inkTop = barTop() ?: 0f
+                        InkReveal.sheet(
+                            this@FilterBottomSheet,
+                            binding.root.getChildAt(0),
+                            null,
+                            opening = true,
+                            onEnd = { syncInk() },
+                            base = { barTop() },
+                            onInkTop = { top ->
+                                inkTop = top
+                                post { syncInk() }
+                            },
+                            onShape = { shape ->
+                                revealing = shape != null
+                                if (shape != null) revealClip.set(shape) else revealClip.reset()
+                                openBarUnderInk()
+                                invalidate()
+                            },
+                            hairline = true,
+                            cornerRadius = InkShapes.BAR_SHEET,
+                        )
+                    }
+                    if (inkStyle) {
+                        // Sumi: the open menu closes in one swipe, back into the bar's drop. A
+                        // swipe down from the open menu used to stop at the first row (the
+                        // collapsed state, the filters alone), so the menu looked like it would
+                        // not close. While it is open, a downward fling or a drag let go low
+                        // hides it; a drag let go high goes back up. Tapping the bar still steps
+                        // through the row first.
+                        when (state) {
+                            BottomSheetBehavior.STATE_EXPANDED -> sheetBehavior?.skipCollapsed = true
+                            BottomSheetBehavior.STATE_COLLAPSED, BottomSheetBehavior.STATE_HIDDEN ->
+                                sheetBehavior?.skipCollapsed = false
+                        }
+                        // Should the drag still end on the row, it goes on into the drop.
+                        if (state == BottomSheetBehavior.STATE_DRAGGING) {
+                            draggedFromOpen = lastState == BottomSheetBehavior.STATE_EXPANDED
+                        } else if (state == BottomSheetBehavior.STATE_COLLAPSED && draggedFromOpen) {
+                            draggedFromOpen = false
+                            post { sheetBehavior?.hide() }
+                        } else if (state != BottomSheetBehavior.STATE_SETTLING) {
+                            draggedFromOpen = false
+                        }
+                    }
+                    lastState = state
                     this@FilterBottomSheet.controller?.updateFilterSheetY()
                     (this@FilterBottomSheet.controller?.activity as? MainActivity)?.reEnableBackPressedCallBack()
                     stateChanged(state)
+                    syncInk()
                 }
             },
         )
@@ -161,6 +354,17 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
         }
         binding.newCategory.setOnClickListener {
             onGroupClicked(ACTION_NEW_CATEGORY)
+        }
+        // Sumi: categories show one way at a time, tabs across the top or one list down the
+        // page, and the choice sits here in plain sight.
+        if (inkStyle && !controller.isSubClass) {
+            binding.categoryLayout.isVisible = true
+            updateCategoryLayoutText()
+            binding.categoryLayout.setOnClickListener { showCategoryLayoutMenu(it) }
+            preferences.showAllCategories().changes()
+                .drop(1)
+                .onEach { updateCategoryLayoutText() }
+                .launchIn(controller.viewScope)
         }
 
         sheetBehavior?.isGestureInsetBottomIgnored = true
@@ -220,6 +424,39 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
                 clearFilters()
             }
             .launchIn(controller.viewScope)
+    }
+
+    private fun updateCategoryLayoutText() {
+        binding.categoryLayout.text = context.getString(
+            if (preferences.showAllCategories().get()) {
+                MR.strings.category_layout_vertical
+            } else {
+                MR.strings.category_layout_horizontal
+            },
+        )
+    }
+
+    private fun showCategoryLayoutMenu(anchor: View) {
+        val vertical = preferences.showAllCategories().get()
+        val popup = androidx.appcompat.widget.PopupMenu(context, anchor)
+        popup.menu.add(0, CATEGORY_TABS, 0, context.getString(MR.strings.category_layout_tabs)).apply {
+            isCheckable = true
+            isChecked = !vertical
+        }
+        popup.menu.add(0, CATEGORY_LIST, 1, context.getString(MR.strings.category_layout_list)).apply {
+            isCheckable = true
+            isChecked = vertical
+        }
+        popup.menu.setGroupCheckable(0, true, true)
+        popup.setOnMenuItemClickListener { item ->
+            val wantVertical = item.itemId == CATEGORY_LIST
+            if (wantVertical != preferences.showAllCategories().get()) {
+                preferences.showAllCategories().set(wantVertical)
+                controller?.presenter?.updateLibrary()
+            }
+            true
+        }
+        popup.showInk(anchor)
     }
 
     private fun showFullFilterSheet() {
@@ -285,10 +522,17 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
             ?: if (sheetBehavior.isExpanded()) 1f else 0f
         val percent = (trueProgress * 100).roundToInt()
         val value = (percent * (maxHeight - minHeight) / 100) + minHeight
+        // Sumi: room for the floating category pill too, sheet in or out, so the last row's
+        // titles and buttons can be scrolled clear of it.
+        val hopperRoom = controller?.binding?.categoryHopperFrame
+            ?.takeIf { inkStyle && controller?.isSubClass == false && it.isVisible }
+            ?.let { it.height + 6.dpToPx } ?: 0
         if (trueProgress >= 0) {
-            libraryRecycler?.updatePaddingRelative(bottom = value + 10.dpToPx + bottomBarHeight)
+            libraryRecycler?.updatePaddingRelative(bottom = value + 10.dpToPx + bottomBarHeight + hopperRoom)
         } else {
-            libraryRecycler?.updatePaddingRelative(bottom = (minHeight * (1 + trueProgress)).toInt() + bottomBarHeight)
+            libraryRecycler?.updatePaddingRelative(
+                bottom = (minHeight * (1 + trueProgress)).toInt() + bottomBarHeight + hopperRoom,
+            )
         }
     }
 
@@ -625,6 +869,9 @@ class FilterBottomSheet @JvmOverloads constructor(context: Context, attrs: Attri
         const val ACTION_EXPAND_COLLAPSE_ALL = 4
         const val ACTION_GROUP_BY = 5
         const val ACTION_NEW_CATEGORY = 6
+
+        private const val CATEGORY_TABS = 1
+        private const val CATEGORY_LIST = 2
 
         const val STATE_IGNORE = 0
         const val STATE_INCLUDE = 1

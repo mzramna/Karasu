@@ -73,6 +73,24 @@
     <string name="move_to_categories">Mover para categorias</string>
     <string name="category_with_name_exists">Já existe uma categoria com este nome!</string>
     <string name="category_deleted">Categoria excluída</string>
+    <!-- Notify every N chapters -->
+    <string name="notify_after">Notificar após…</string>
+    <string name="notify_every_chapter">A cada capítulo</string>
+    <string name="notify_every_n_chapters">A cada %1$d capítulos</string>
+    <!-- Update errors -->
+    <string name="update_errors">Erros de atualização</string>
+    <string name="update_errors_none">A última atualização da biblioteca não teve erros.</string>
+    <!-- Bulk add -->
+    <string name="select_manga">Selecionar</string>
+    <string name="skipped_n_already_in_library">%1$d ignorados: já estão na sua biblioteca</string>
+    <!-- Skipped pages -->
+    <string name="always_skip_page">Sempre pular esta página</string>
+    <string name="page_will_be_skipped">Esta página será pulada daqui em diante</string>
+    <string name="page_cannot_be_skipped">Esta página é lisa demais para ser reconhecida</string>
+    <string name="skipped_page">Página pulada · Mostrar</string>
+    <string name="skipped_pages">Páginas puladas</string>
+    <string name="skipped_pages_none">Nenhuma página está sendo pulada. Toque e segure uma página no leitor para adicionar.</string>
+    <string name="skipped_pages_remove_title">Parar de pular esta página?</string>
     <!-- Broken sources -->
     <string name="broken_sources">Fontes quebradas</string>
     <string name="broken_sources_explainer">Fontes de que sua biblioteca depende e que pararam de
@@ -423,6 +441,12 @@
     <string name="search_filters">Filtros de busca</string>
     <string name="no_more_results">Não há mais resultados</string>
     <string name="no_results_found">Nenhum resultado encontrado</string>
+    <string name="no_extensions_here">Nenhuma extensão por aqui ainda. Adicione um repositório de extensões e elas aparecem aqui.</string>
+    <string name="no_extension_languages">Nenhum idioma ainda. Adicione um repositório de extensões e os idiomas aparecem aqui.</string>
+    <string name="nothing_to_migrate">Nada para migrar. As séries da biblioteca aparecem aqui, agrupadas por fonte.</string>
+    <string name="global_search_start">Digite um título para buscar em todas as fontes de uma vez.</string>
+    <string name="search_settings_start">Digite uma palavra para achar qualquer configuração.</string>
+    <string name="no_sources_yet">Nenhuma fonte ainda. Instale extensões em Navegar e elas aparecem aqui.</string>
     <string name="local_source">Fonte local</string>
     <string name="recommendations">Recomendações</string>
     <string name="recommendation_section">Para você</string>
@@ -634,6 +658,8 @@
     <string name="long_strip_side_padding_25">25%</string>
     <!-- Manga details -->
     <string name="about_this_">Sobre este %1$s</string>
+    <string name="about_this_manga">Sobre este mangá</string>
+    <string name="unknown_source">Fonte desconhecida</string>
     <string name="start_reading">Comece a ler</string>
     <string name="start_reading_chapter_">Começar a ler Capítulo %1$s</string>
     <string name="continue_reading_chapter_">Continuar a ler o capítulo %1$s</string>
@@ -935,7 +961,7 @@
     <string name="normal">Normal</string>
     <string name="oldest">Mais antigo</string>
     <string name="open_in_browser">Abrir no navegador</string>
-    <string name="open_in_webview">Abra em webview</string>
+    <string name="open_in_webview">Abrir no WebView</string>
     <string name="options">Opções</string>
     <string name="pause">Pausar</string>
     <string name="picture_saved">Imagem salva</string>
@@ -1193,6 +1219,7 @@
     <string name="release_calendar_month_view">Visão mensal</string>
     <string name="release_calendar_list_view">Visão em lista</string>
     <string name="release_calendar_nothing_expected">Nada previsto</string>
+    <string name="release_calendar_days_range">de %1$s a %2$s</string>
     <string name="release_calendar_stalled">Parecem ter parado</string>
     <string name="release_calendar_stalled_summary">Vários lançamentos atrasados. Ainda são
         verificados, só que bem menos.</string>
@@ -1305,6 +1332,8 @@
     <string name="auto_updates">Atualizações automáticas</string>
     <string name="hide_notification_content">Esconder os conteúdos das notificações</string>
     <string name="pure_black_dark_mode">Modo Escuro com preto absoluto</string>
+    <string name="ink_look">Aparência nova (tinta)</string>
+    <string name="ink_look_summary">Formas de tinta, animações de pincel e títulos em Mincho em qualquer tema de cor. Desligue para a aparência antiga</string>
     <string name="side_nav_icon_alignment">Alinhamento dos ícones da navegação lateral</string>
     <string name="split_double_pages">Dividir em página dupla</string>
     <string name="split_double_pages_portrait">Dividir página dupla em retrato</string>
@@ -1351,6 +1380,18 @@
     <string name="log_out_from_">Sair de %1$s\?</string>
     <string name="remove_from_">Remover de %1$s</string>
     <string name="filter_groups">Filtrar grupos de scanlators</string>
+    <string name="scanlator_priority">Prioridade de scanlators</string>
+    <string name="scanlator_priority_hint">Toque num grupo para levá-lo ao topo</string>
+    <string name="duplicates">Duplicados na biblioteca</string>
+    <string name="duplicates_none">Nenhuma série aparece duas vezes na sua biblioteca.</string>
+    <string name="duplicates_explainer">Parecem ser a mesma série. Confira antes: escolha qual manter e depois junte ou remova as outras. Os downloads não são apagados.</string>
+    <string name="duplicates_same_id">Mesmo id</string>
+    <string name="duplicates_same_title">Mesmo título</string>
+    <string name="duplicates_keep">Mantido</string>
+    <string name="duplicates_merge">Juntar ao mantido</string>
+    <string name="duplicates_same_source">O item mantido já tem esta fonte, então este só pode ser removido.</string>
+    <string name="duplicates_merge_confirm">Juntar “%1$s” (%2$s) a “%3$s” (%4$s)? Ele sai da biblioteca e a fonte dele é adicionada ao item mantido.</string>
+    <string name="duplicates_remove_confirm">Remover “%1$s” (%2$s) da biblioteca? Os downloads são mantidos.</string>
     <string name="cannot_remove_tracking_while_offline">Monitorador não pode ser removido do %1$s enquanto offline</string>
     <string name="notification_size_warning">Grandes atualizações podem levar ao aumento do uso da bateria e as fontes a ficarem lentas. Toque para saber mais.</string>
     <string name="channel_errors">Erros</string>
@@ -1381,7 +1422,7 @@
     <string name="date">Data</string>
     <string name="descending">Decrescente</string>
     <string name="clear_database_source_item_count">%1$d itens que não estão na biblioteca no banco de dados</string>
-    <string name="database_clean">Banco de dados limpo</string>
+    <string name="database_clean">Banco de dados limpo. Entradas fora da biblioteca que só ocupam espaço aparecem aqui.</string>
     <string name="confirm_manga_add_duplicate">Você tem um item na sua biblioteca com o mesmo nome, mas de uma fonte diferente (%1$s).
 \n
 \nVocê deseja continuar mesmo assim\?</string>
@@ -1457,6 +1498,7 @@
     <string name="violet">Violeta</string>
     <string name="long_strip_side_padding_5">5%</string>
     <string name="user_agent_string">User Agent padrão</string>
+    <string name="user_agent_string_summary">Deixe vazio para usar o Chrome na versão da WebView instalada, atualizado sozinho</string>
     <string name="auto_download_while_reading">Download automático durante a leitura</string>
     <string name="downloaded_chapters">Capítulos disponíveis offline</string>
     <string name="stat">Status</string>
@@ -1497,6 +1539,23 @@
     <string name="release_widget_soon">A seguir</string>
     <string name="release_widget_nothing">Nada previsto ainda</string>
     <string name="appwidget_unavailable_locked">Widget não disponível quando o bloqueio do aplicativo está habilitado</string>
+    <string name="appwidget_continue_reading_description">Volte para a última série que você leu</string>
+    <string name="appwidget_quick_actions_description">Abra a biblioteca, a busca, a última fonte ou os downloads</string>
+    <string name="appwidget_week_description">Capítulos e tempo de leitura nos últimos 7 dias</string>
+    <string name="appwidget_quick_actions">Atalhos</string>
+    <string name="appwidget_your_week">Sua semana</string>
+    <string name="appwidget_last_7_days">Nos últimos 7 dias</string>
+    <string name="appwidget_reading_time_approx">Cerca de %s de leitura</string>
+    <string name="appwidget_load_failed">Não foi possível carregar.</string>
+    <string name="appwidget_open_app">Abrir o app</string>
+    <string name="appwidget_tap_to_unlock">Toque para desbloquear</string>
+    <string name="appwidget_nothing_read">Nada lido ainda</string>
+    <string name="appwidget_nothing_read_hint">Abra um capítulo e ele aparece aqui.</string>
+    <string name="appwidget_recently_read">Lidos há pouco</string>
+    <string name="appwidget_this_week">Esta semana</string>
+    <string name="appwidget_updated_at">Atualizado: %s</string>
+    <string name="appwidget_no_updates">Nenhum capítulo novo ainda</string>
+    <string name="appwidget_last_source">Última fonte</string>
     <string name="mean_tracking_score">Significa pontuação de rastreamento</string>
     <string name="failed_to_update_">Falha na atualização de %1$s</string>
     <string name="show_more_chapters">Mostrar mais capítulos</string>
@@ -1568,6 +1627,8 @@
     <string name="doki">Doki</string>
     <string name="dracula">Dracula</string>
     <string name="alucard">Alucard</string>
+    <string name="washi">Washi</string>
+    <string name="sumi">Sumi</string>
     <string name="pref_verbose_logging">Logging extenso</string>
     <string name="pref_verbose_logging_summary">Imprimir logs abundantes no log do sistema (pode afetar a performance do app)</string>
     <string name="pref_reader_debug_mode">Modo de debug</string>
@@ -1575,6 +1636,7 @@
     <string name="enable_source_swipe_action">Habilitar função de “Swipe” das fontes</string>
     <string name="information_cloudflare_help">Toque aqui para receber ajuda com Cloudflare</string>
     <string name="information_webview_required">WebView é necessário para o funcionamento do app</string>
+    <string name="information_webview_crashed">A página parou de responder e foi fechada</string>
     <string name="action_webview_back">Voltar</string>
     <string name="action_webview_forward">Avançar</string>
     <string name="action_webview_refresh">Atualizar</string>
@@ -1630,6 +1692,9 @@
     <string name="flaresolverr_url">URL do FlareSolverr</string>
     <string name="flaresolverr_url_summary">Usado somente quando a WebView falha em resolver um desafio da Cloudflare. Deixe vazio para desativar.</string>
     <string name="error_flaresolverr_url_invalid">URL do FlareSolverr inválida</string>
+    <string name="trawl_url">URL do TRAWL</string>
+    <string name="trawl_url_summary">Resolvedor compatível com o FlareSolverr, tentado depois dele quando a WebView falha em resolver um desafio da Cloudflare. Deixe vazio para desativar.</string>
+    <string name="error_trawl_url_invalid">URL do TRAWL inválida</string>
     <string name="download_notifier_not_an_image">A fonte enviou algo que não é uma imagem</string>
     <string name="action_webview_close_tab">Fechar aba</string>
     <string name="auto_migration">Migração automática</string>
@@ -1640,4 +1705,64 @@
     <string name="auto_migration_day">Dia</string>
     <string name="auto_migration_daily">Todo dia</string>
     <string name="auto_migration_off">Desligado</string>
+    <string name="auto_scroll">Rolagem automática</string>
+    <string name="auto_scroll_start">Iniciar rolagem automática</string>
+    <string name="extensions_refresh_failed">Não foi possível atualizar a lista de extensões. Verifique a conexão.</string>
+    <string name="follow_up">Acompanhamento</string>
+    <string name="sources_and_chapters">Fontes e capítulos</string>
+    <string name="auto_scroll_pace">Tempo por página</string>
+    <string name="auto_scroll_grace">Manter a tela ao parar por</string>
+    <string name="auto_scroll_timer">Temporizador de sono</string>
+    <string name="auto_scroll_timer_off">Desligado</string>
+    <string name="auto_scroll_adaptive">Ajustar o tempo pela quantidade de texto</string>
+    <string name="auto_scroll_seconds_format">%d segundos</string>
+    <string name="auto_scroll_minutes_format">%d minutos</string>
+    <string name="auto_scroll_paused">Pausado. Retoma em 10 segundos</string>
+    <string name="auto_scroll_hold_to_stop">Segure para parar</string>
+    <string name="auto_scroll_next">Próximo capítulo</string>
+    <string name="auto_scroll_continue">Continuar lendo</string>
+    <string name="auto_scroll_chapter_end">Fim do capítulo</string>
+    <string name="auto_scroll_timer_done">Temporizador de sono encerrado</string>
+    <string name="auto_scroll_page_failed">A página não carregou</string>
+    <string name="auto_scroll_slept">Você dormiu lendo?</string>
+    <string name="auto_scroll_slept_back">Voltar à página %d</string>
+    <string name="auto_scroll_off">Rolagem automática desligada</string>
+
+    <string name="personal_notes">Notas pessoais</string>
+    <string name="personal_notes_hint">Onde você parou, o que achou, quem é quem</string>
+    <string name="saved_pages">Páginas salvas</string>
+    <string name="no_saved_pages">Nenhuma página salva. Toque e segure uma página durante a leitura para salvá-la.</string>
+    <string name="bookmark_page">Marcar página</string>
+    <string name="bookmark_first_page">Marcar primeira página</string>
+    <string name="bookmark_second_page">Marcar segunda página</string>
+    <string name="page_note_hint">Nota (opcional)</string>
+    <string name="ink_continue">Continuar</string>
+    <string name="ink_chapter_page">Cap. %1$s · Página %2$d de %3$d</string>
+    <string name="ink_chapter">Cap. %1$s</string>
+    <string name="ink_reader_auto">Auto</string>
+    <string name="ink_reader_translate">Traduzir</string>
+    <string name="ink_reader_settings">Ajustes de leitura</string>
+    <string name="ink_reader_page_of">página %1$s de %2$s</string>
+    <string name="ink_stat_chapters">Capítulos</string>
+    <string name="ink_stat_pace">Ritmo</string>
+    <string name="ink_stat_read">Lido</string>
+    <string name="ink_continue_chapter">Continuar · cap. %1$s</string>
+    <string name="ink_start_chapter">Começar · cap. %1$s</string>
+    <string name="ink_your_note">Sua nota</string>
+    <string name="ink_recents_title">Diário</string>
+    <string name="ink_recents_subtitle">O que você leu e o que chegou</string>
+    <string name="ink_titles_and_more">%1$s e mais %2$d</string>
+    <string name="ink_extension_updates">Extensões com atualização</string>
+    <string name="category_layout_vertical">Categorias: lista vertical</string>
+    <string name="category_layout_horizontal">Categorias: abas horizontais</string>
+    <string name="category_layout_title">Mostrar categorias como</string>
+    <string name="category_layout_tabs">Horizontal: abas no topo</string>
+    <string name="category_layout_list">Vertical: uma lista só, descendo</string>
+    <string name="ink_browse_search_all">Buscar em todas as fontes</string>
+    <string name="ink_browse_your_sources">Suas fontes</string>
+    <string name="ink_source_up">no ar</string>
+    <string name="ink_source_slow">lenta</string>
+    <string name="ink_source_down">fora</string>
+    <string name="site_http_error_reason">O site respondeu com erro %1$d (%2$s)</string>
+    <string name="site_http_error">O site respondeu com erro %d</string>
 </resources>

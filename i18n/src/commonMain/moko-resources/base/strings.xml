@@ -263,6 +263,7 @@
     <string name="release_calendar_month_view">Month view</string>
     <string name="release_calendar_list_view">List view</string>
     <string name="release_calendar_nothing_expected">Nothing expected</string>
+    <string name="release_calendar_days_range">%1$s to %2$s</string>
     <string name="release_calendar_stalled">Seem to have stopped</string>
     <string name="release_calendar_stalled_summary">Several releases overdue. Still checked, just
         far less often.</string>
@@ -406,6 +407,12 @@
     <string name="search_filters">Search filters</string>
     <string name="no_more_results">No more results</string>
     <string name="no_results_found">No results found</string>
+    <string name="no_extensions_here">No extensions here yet. Add an extension repository and its extensions show up here.</string>
+    <string name="no_extension_languages">No languages yet. Add an extension repository and its languages show up here.</string>
+    <string name="nothing_to_migrate">Nothing to migrate. Series in your library show up here, grouped by source.</string>
+    <string name="global_search_start">Type a title to search every source at once.</string>
+    <string name="search_settings_start">Type a word to find any setting.</string>
+    <string name="no_sources_yet">No sources yet. Install extensions in Browse and they show up here.</string>
     <string name="local_source">Local source</string>
     <string name="recommendations">Recommendations</string>
     <string name="recommendation_section">For you</string>
@@ -754,6 +761,8 @@
 
     <!-- Manga details -->
     <string name="about_this_">About this %1$s</string>
+    <string name="about_this_manga">About this manga</string>
+    <string name="unknown_source">Unknown source</string>
     <string name="start_reading">Start reading</string>
     <string name="start_reading_chapter_">Start reading Chapter %1$s</string>
     <string name="continue_reading_chapter_">Continue reading Chapter %1$s</string>
@@ -810,6 +819,18 @@
     <string name="all_read_manga">All read series</string>
     <string name="set_as_default">Set as default</string>
     <string name="filter_groups">Filter scanlator groups</string>
+    <string name="scanlator_priority">Scanlator priority</string>
+    <string name="scanlator_priority_hint">Tap a group to move it to the top</string>
+    <string name="duplicates">Duplicates in library</string>
+    <string name="duplicates_none">No series appears twice in your library.</string>
+    <string name="duplicates_explainer">These look like the same series. Check before acting: pick the one to keep, then merge or remove the others. Downloads are not deleted.</string>
+    <string name="duplicates_same_id">Same id</string>
+    <string name="duplicates_same_title">Same title</string>
+    <string name="duplicates_keep">Kept</string>
+    <string name="duplicates_merge">Merge into kept</string>
+    <string name="duplicates_same_source">The kept entry already has this source, so this one can only be removed.</string>
+    <string name="duplicates_merge_confirm">Merge “%1$s” (%2$s) into “%3$s” (%4$s)? It leaves the library and its source is added to the kept entry.</string>
+    <string name="duplicates_remove_confirm">Remove “%1$s” (%2$s) from the library? Downloads are kept.</string>
 
     <!-- Tracking -->
     <string name="tracking">Tracking</string>
@@ -888,6 +909,24 @@
     <string name="copy_now">Copy now</string>
     <string name="migrate">Migrate</string>
     <string name="migrate_">Migrate %1$s</string>
+    <!-- Notify every N chapters -->
+    <string name="notify_after">Notify after…</string>
+    <string name="notify_every_chapter">Every chapter</string>
+    <string name="notify_every_n_chapters">Every %1$d chapters</string>
+    <!-- Update errors -->
+    <string name="update_errors">Update errors</string>
+    <string name="update_errors_none">The last library update had no errors.</string>
+    <!-- Bulk add -->
+    <string name="select_manga">Select</string>
+    <string name="skipped_n_already_in_library">%1$d skipped: already in your library</string>
+    <!-- Skipped pages -->
+    <string name="always_skip_page">Always skip this page</string>
+    <string name="page_will_be_skipped">This page will be skipped from now on</string>
+    <string name="page_cannot_be_skipped">This page is too plain to be recognised</string>
+    <string name="skipped_page">Skipped page · Show</string>
+    <string name="skipped_pages">Skipped pages</string>
+    <string name="skipped_pages_none">No pages are being skipped. Long press a page in the reader to add one.</string>
+    <string name="skipped_pages_remove_title">Stop skipping this page?</string>
     <!-- Broken sources -->
     <string name="broken_sources">Broken sources</string>
     <string name="broken_sources_explainer">Sources your library depends on that stopped working.
@@ -1233,6 +1272,8 @@
     <string name="doki">Doki</string>
     <string name="dracula">Dracula</string>
     <string name="alucard">Alucard</string>
+    <string name="washi">Washi</string>
+    <string name="sumi">Sumi</string>
     <string name="locale">Locale</string>
     <string name="last_used_library_recents">Last used (Library or Recents)</string>
     <string name="system_default">System default</string>
@@ -1249,6 +1290,8 @@
     <string name="by_default_side_nav_info">By default, side navigation is used for certain phones and small tablets when in landscape, and always shows on larger tablets</string>
     <string name="follow_system_theme">Follow system theme</string>
     <string name="pure_black_dark_mode">Pure black dark mode</string>
+    <string name="ink_look">New look (ink)</string>
+    <string name="ink_look_summary">Ink shapes, brush animations and Mincho titles on any colour theme. Turn off for the old look</string>
     <string name="details_page">Details page</string>
     <string name="theme_buttons_based_on_cover">Theme buttons based on cover</string>
     <string name="expanded_toolbar">Expanded toolbar</string>
@@ -1340,10 +1383,14 @@
     <string name="network">Network</string>
     <string name="doh">DNS over HTTPS</string>
     <string name="user_agent_string">Default user agent string</string>
+    <string name="user_agent_string_summary">Leave empty to use Chrome at the installed WebView\'s version, kept up to date on its own</string>
     <string name="error_user_agent_string_invalid">Invalid user agent string</string>
     <string name="flaresolverr_url">FlareSolverr URL</string>
     <string name="flaresolverr_url_summary">Used only when the WebView fails to solve a Cloudflare challenge. Leave empty to disable.</string>
     <string name="error_flaresolverr_url_invalid">Invalid FlareSolverr URL</string>
+    <string name="trawl_url">TRAWL URL</string>
+    <string name="trawl_url_summary">FlareSolverr-compatible solver, tried after FlareSolverr when the WebView fails to solve a Cloudflare challenge. Leave empty to disable.</string>
+    <string name="error_trawl_url_invalid">Invalid TRAWL URL</string>
     <string name="disabled">Disabled</string>
     <string name="cloudflare" translatable="false">Cloudflare</string>
     <string name="google" translatable="false">Google</string>
@@ -1366,7 +1413,7 @@
     <string name="clear_database_confirmation">Are you sure? Read chapters and progress of non-library entries will be lost</string>
     <string name="clear_db_exclude_read">Keep entries with read chapters</string>
     <string name="clear_database_completed">Entries deleted</string>
-    <string name="database_clean">Database clean</string>
+    <string name="database_clean">Database clean. Entries outside your library that are only taking space show up here.</string>
     <string name="refresh_library_metadata">Refresh library metadata</string>
     <string name="updates_covers_genres_desc">Updates covers, genres, description and entries status information</string>
     <string name="refresh_tracking_metadata">Refresh tracking metadata</string>
@@ -1579,6 +1626,7 @@
     <string name="information_cloudflare_help">Tap here for help with Cloudflare</string>
     <string name="please_update_webview">Please update the WebView app for better compatibility</string>
     <string name="information_webview_required">WebView is required for the app to function</string>
+    <string name="information_webview_crashed">The page stopped responding and was closed</string>
     <!-- Do not translate "WebView" -->
     <string name="webview_is_required">WebView is required for Tachiyomi</string>
     <string name="action_webview_back">Back</string>
@@ -1593,6 +1641,23 @@
     <string name="release_widget_soon">Coming up next</string>
     <string name="release_widget_nothing">Nothing expected yet</string>
     <string name="appwidget_unavailable_locked">Widget not available when app lock is enabled</string>
+    <string name="appwidget_continue_reading_description">Jump back into your last series</string>
+    <string name="appwidget_quick_actions_description">Open your library, search, your last source or downloads</string>
+    <string name="appwidget_week_description">Chapters and reading time over the last 7 days</string>
+    <string name="appwidget_quick_actions">Shortcuts</string>
+    <string name="appwidget_your_week">Your week</string>
+    <string name="appwidget_last_7_days">In the last 7 days</string>
+    <string name="appwidget_reading_time_approx">About %s of reading</string>
+    <string name="appwidget_load_failed">Couldn\'t load.</string>
+    <string name="appwidget_open_app">Open the app</string>
+    <string name="appwidget_tap_to_unlock">Tap to unlock</string>
+    <string name="appwidget_nothing_read">Nothing read yet</string>
+    <string name="appwidget_nothing_read_hint">Open a chapter and it shows up here.</string>
+    <string name="appwidget_recently_read">Recently read</string>
+    <string name="appwidget_this_week">This week</string>
+    <string name="appwidget_updated_at">Updated: %s</string>
+    <string name="appwidget_no_updates">No new chapters yet</string>
+    <string name="appwidget_last_source">Last source</string>
 
     <!-- Miscellaneous -->
     <string name="add">Add</string>
@@ -1736,4 +1801,64 @@
     <string name="crash_screen_restart_application">Restart the application</string>
 
     <string name="refresh">Refresh</string>
+    <string name="auto_scroll">Auto-scroll</string>
+    <string name="auto_scroll_start">Start auto-scroll</string>
+    <string name="extensions_refresh_failed">Could not refresh the extension list. Check your connection.</string>
+    <string name="follow_up">Follow-up</string>
+    <string name="sources_and_chapters">Sources &amp; chapters</string>
+    <string name="auto_scroll_pace">Time per page</string>
+    <string name="auto_scroll_grace">Screen stays on at a stop for</string>
+    <string name="auto_scroll_timer">Sleep timer</string>
+    <string name="auto_scroll_timer_off">Off</string>
+    <string name="auto_scroll_adaptive">Time pages by the amount of text</string>
+    <string name="auto_scroll_seconds_format">%d seconds</string>
+    <string name="auto_scroll_minutes_format">%d minutes</string>
+    <string name="auto_scroll_paused">Paused. Resuming in 10 seconds</string>
+    <string name="auto_scroll_hold_to_stop">Hold to stop</string>
+    <string name="auto_scroll_next">Next chapter</string>
+    <string name="auto_scroll_continue">Keep reading</string>
+    <string name="auto_scroll_chapter_end">End of the chapter</string>
+    <string name="auto_scroll_timer_done">Sleep timer finished</string>
+    <string name="auto_scroll_page_failed">The page did not load</string>
+    <string name="auto_scroll_slept">Did you fall asleep?</string>
+    <string name="auto_scroll_slept_back">Back to page %d</string>
+    <string name="auto_scroll_off">Auto-scroll off</string>
+
+    <string name="personal_notes">Personal notes</string>
+    <string name="personal_notes_hint">Where you stopped, what you thought, who is who</string>
+    <string name="saved_pages">Saved pages</string>
+    <string name="no_saved_pages">No saved pages. Long press a page while reading to save it.</string>
+    <string name="bookmark_page">Bookmark page</string>
+    <string name="bookmark_first_page">Bookmark first page</string>
+    <string name="bookmark_second_page">Bookmark second page</string>
+    <string name="page_note_hint">Note (optional)</string>
+    <string name="ink_continue">Continue</string>
+    <string name="ink_chapter_page">Ch. %1$s · Page %2$d of %3$d</string>
+    <string name="ink_chapter">Ch. %1$s</string>
+    <string name="ink_reader_auto">Auto</string>
+    <string name="ink_reader_translate">Translate</string>
+    <string name="ink_reader_settings">Reading settings</string>
+    <string name="ink_reader_page_of">page %1$s of %2$s</string>
+    <string name="ink_stat_chapters">Chapters</string>
+    <string name="ink_stat_pace">Pace</string>
+    <string name="ink_stat_read">Read</string>
+    <string name="ink_continue_chapter">Continue · ch. %1$s</string>
+    <string name="ink_start_chapter">Start · ch. %1$s</string>
+    <string name="ink_your_note">Your note</string>
+    <string name="ink_recents_title">Journal</string>
+    <string name="ink_recents_subtitle">What you read and what arrived</string>
+    <string name="ink_titles_and_more">%1$s and %2$d more</string>
+    <string name="ink_extension_updates">Extensions with updates</string>
+    <string name="category_layout_vertical">Categories: vertical list</string>
+    <string name="category_layout_horizontal">Categories: horizontal tabs</string>
+    <string name="category_layout_title">Show categories as</string>
+    <string name="category_layout_tabs">Horizontal: tabs across the top</string>
+    <string name="category_layout_list">Vertical: one list down the page</string>
+    <string name="ink_browse_search_all">Search all sources</string>
+    <string name="ink_browse_your_sources">Your sources</string>
+    <string name="ink_source_up">up</string>
+    <string name="ink_source_slow">slow</string>
+    <string name="ink_source_down">down</string>
+    <string name="site_http_error_reason">The site answered with error %1$d (%2$s)</string>
+    <string name="site_http_error">The site answered with error %d</string>
 </resources>

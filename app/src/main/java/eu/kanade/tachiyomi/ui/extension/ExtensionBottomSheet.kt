@@ -51,6 +51,7 @@ import uy.kohesive.injekt.injectLazy
 import karasu.domain.base.BasePreferences
 import karasu.domain.base.BasePreferences.ExtensionInstaller
 import karasu.i18n.MR
+import eu.kanade.tachiyomi.util.system.toast
 import karasu.util.lang.getString
 import android.R as AR
 
@@ -81,6 +82,9 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
     var currentSourceTitle: String? = null
 
     private var extensions: List<IFlexible<*>> = emptyList()
+
+    /** Before the first list arrives an empty adapter means loading, not "nothing here". */
+    private var extensionsLoaded = false
     var canExpand = false
     private lateinit var binding: ExtensionsBottomSheetBinding
 
@@ -124,6 +128,9 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
             object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab?) {
                     isExpanding = !sheetBehavior.isExpanded()
+                    // Opening from the collapsed pill: show the tapped tab at once, rather than
+                    // sliding over from the other one while the sheet opens.
+                    if (isExpanding && tab != null) binding.pager.setCurrentItem(tab.position, false)
                     if (canExpand) {
                         this@ExtensionBottomSheet.sheetBehavior?.expand()
                     }
@@ -192,8 +199,12 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
 
     fun fetchOnlineExtensionsIfNeeded() {
         if (shouldCallApi) {
-            presenter.findAvailableExtensions()
             shouldCallApi = false
+            // Failed: the next visit to the tab tries again, instead of staying stuck on the old list.
+            presenter.findAvailableExtensions {
+                shouldCallApi = true
+                context.toast(MR.strings.extensions_refresh_failed)
+            }
         }
     }
 
@@ -230,7 +241,12 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
         presenter.cancelExtensionInstall(extension)
     }
 
-    override fun onUpdateAllClicked(position: Int) {
+    override fun onUpdateAllClicked(position: Int) = confirmUpdateAll { updateAllExtensions(position) }
+
+    /** Sumi browse: the "Update" on the updates card, the same as the list's "Update all". */
+    fun updateAllFromCard() = confirmUpdateAll { presenter.updateAllPending() }
+
+    private fun confirmUpdateAll(update: () -> Unit) {
         (controller.activity as? MainActivity)?.showNotificationPermissionPrompt()
         if (basePreferences.extensionInstaller().get() != ExtensionInstaller.SHIZUKU &&
             !presenter.preferences.hasPromptedBeforeUpdateAll().get()
@@ -240,11 +256,11 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
                 .setMessage(MR.strings.some_extensions_may_prompt)
                 .setPositiveButton(AR.string.ok) { _, _ ->
                     presenter.preferences.hasPromptedBeforeUpdateAll().set(true)
-                    updateAllExtensions(position)
+                    update()
                 }
                 .show()
         } else {
-            updateAllExtensions(position)
+            update()
         }
     }
 
@@ -352,6 +368,7 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
 
     fun setExtensions(extensions: List<IFlexible<*>>, updateController: Boolean = true) {
         this.extensions = extensions
+        extensionsLoaded = true
         if (updateController) {
             controller.presenter.updateSources()
         }
@@ -367,6 +384,7 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
             migAdapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
         }
         migAdapter?.updateDataSet(sources, changingAdapters)
+        migrationFrameLayout?.showEmpty(if (sources.isEmpty()) MR.strings.nothing_to_migrate else null)
         controller.updateTitleAndMenu()
     }
 
@@ -379,6 +397,7 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
             migAdapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
         }
         migAdapter?.updateDataSet(manga, changingAdapters)
+        migrationFrameLayout?.showEmpty(if (manga?.isEmpty() == true) MR.strings.nothing_to_migrate else null)
         controller.updateTitleAndMenu()
     }
 
@@ -396,6 +415,13 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
         } else {
             extAdapter?.updateDataSet(extensions)
         }
+        extensionFrameLayout?.showEmpty(
+            when {
+                !extensionsLoaded || (extAdapter?.itemCount ?: 0) > 0 -> null
+                controller.extQuery.isNotBlank() -> MR.strings.no_results_found
+                else -> MR.strings.no_extensions_here
+            },
+        )
         updateExtTitle()
         updateExtUpdateAllButton()
     }

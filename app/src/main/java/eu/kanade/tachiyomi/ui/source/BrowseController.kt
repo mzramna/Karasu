@@ -1,6 +1,25 @@
 package eu.kanade.tachiyomi.ui.source
 
+import eu.kanade.tachiyomi.util.view.inkOverflowMenus
+import eu.kanade.tachiyomi.data.preference.changesIn
+import androidx.compose.ui.unit.dp
+import karasu.presentation.browse.components.InkExtensionUpdates
+import karasu.presentation.browse.components.InkRecentSearches
+import eu.kanade.tachiyomi.ui.base.InkComposeHeaderItem
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.recyclerview.widget.GridLayoutManager
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import android.app.Activity
+import android.graphics.RectF
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import android.graphics.drawable.GradientDrawable
+import eu.kanade.tachiyomi.util.view.InkGooView
+import com.google.android.material.math.MathUtils
+import androidx.core.view.doOnLayout
 import android.os.Build
 import android.os.Parcelable
 import android.view.LayoutInflater
@@ -26,6 +45,8 @@ import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.util.view.applyInkWordTabs
+import eu.kanade.tachiyomi.util.view.setInkTabsChosen
 import eu.kanade.tachiyomi.data.preference.PreferenceValues
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.BrowseControllerBinding
@@ -131,7 +152,18 @@ class BrowseController :
     override fun getTitle(): String? = view?.context?.getString(MR.strings.browse)
 
     override fun getSearchTitle(): String? {
+        if (isInk) return view?.context?.getString(MR.strings.ink_browse_search_all)
         return searchTitle(view?.context?.getString(MR.strings.sources)?.lowercase(Locale.ROOT))
+    }
+
+    /** Sumi (design A): how many sources a search here goes through, at the end of the bar. */
+    override fun getSearchCount(): String? {
+        if (!isInk) return null
+        val count = presenter.sources.count { it.id != LocalSource.ID }
+        // The local source is not counted (a search here does not go through it), so with only
+        // that one installed the bar read "0 sources" over a list showing a source. No count then.
+        if (count == 0) return null
+        return view?.context?.getString(MR.plurals.ink_sources_count, count, count)
     }
 
     val presenter = SourcePresenter(this)
@@ -143,7 +175,29 @@ class BrowseController :
         val isReturning = adapter != null
         adapter = SourceAdapter(this)
         // Create binding.sourceRecycler and set adapter.
-        binding.sourceRecycler.layoutManager = LinearLayoutManagerAccurateOffset(view.context)
+        binding.sourceRecycler.layoutManager = if (isInk) {
+            // Sumi (design A): sources as a three-column grid of tiles; headers and cards span it.
+            GridLayoutManager(view.context, 3).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int): Int =
+                        if (adapter?.getItem(position) is SourceItem) 1 else 3
+                }
+            }
+        } else {
+            LinearLayoutManagerAccurateOffset(view.context)
+        }
+        if (isInk) {
+            // With the tiles' own 5dp, they stand 16dp in, as the search field above them.
+            binding.sourceRecycler.updatePaddingRelative(start = 11.dpToPx, end = 11.dpToPx)
+            binding.sourceRecycler.clipToPadding = false
+            preferences.extensionUpdatesCount().changesIn(viewScope) { refreshInkUpdates() }
+            preferences.inkRecentSearches().changesIn(viewScope) { refreshInkUpdates() }
+            // Each site's answer redraws only its tile's dot.
+            SourceStatusChecker.statuses.drop(1).onEach {
+                val adapter = adapter ?: return@onEach
+                adapter.notifyItemRangeChanged(0, adapter.itemCount, SourceItem.STATUS_PAYLOAD)
+            }.launchIn(viewScope)
+        }
 
         binding.sourceRecycler.adapter = adapter
         binding.sourceRecycler.onAnimationsFinished {
@@ -187,6 +241,7 @@ class BrowseController :
         }
 
         binding.bottomSheet.root.onCreate(this)
+        if (isInk) setUpInkSheet()
 
         basePreferences.extensionInstaller().changes()
             .drop(1)
@@ -285,6 +340,7 @@ class BrowseController :
         ogRadius = view.resources.getDimension(R.dimen.rounded_radius)
 
         setSheetToolbar()
+        presenter.inkLayout = isInk
         presenter.onCreate()
         if (presenter.sourceItems.isNotEmpty()) {
             setSources(presenter.sourceItems, presenter.lastUsedItem)
@@ -310,6 +366,7 @@ class BrowseController :
         val oldSearchView = binding.bottomSheet.sheetToolbar.menu.findItem(R.id.action_search)?.actionView as? SearchView
         oldSearchView?.setOnQueryTextListener(null)
         binding.bottomSheet.sheetToolbar.menu.clear()
+        binding.bottomSheet.sheetToolbar.inkOverflowMenus()
         binding.bottomSheet.sheetToolbar.inflateMenu(
             if (binding.bottomSheet.tabs.selectedTabPosition == 0) {
                 R.menu.extension_main
@@ -394,6 +451,108 @@ class BrowseController :
         }
     }
 
+    private var inkSheetRect: GradientDrawable? = null
+    private var inkGoo: InkGooView? = null
+    private var inkProgress = 0f
+    private val inkCard = RectF()
+    private val inkLoc = IntArray(2)
+    private val inkGooLoc = IntArray(2)
+
+    /**
+     * Sumi: collapsed, the extensions sheet is a small pill of tabs that wells up out of the bottom
+     * pill on a liquid neck ([InkGooView]), with the page showing around both; it fills out into the
+     * full sheet as it opens.
+     */
+    private fun setUpInkSheet() {
+        val sheet = binding.bottomSheet
+        val context = sheet.root.context
+        val rect = (sheet.root.background?.mutate() as? GradientDrawable) ?: GradientDrawable().apply {
+            setColor(context.getResourceColor(R.attr.colorPrimaryVariant))
+        }
+        inkSheetRect = rect
+        sheet.root.background = rect
+        // The layout's background tint would paint the whole sheet, its transparent parts included.
+        sheet.root.backgroundTintList = null
+        // A flat sheet: the shadow of its full rectangle would show around the floating pill.
+        sheet.root.outlineProvider = null
+        sheet.sheetLayout.background = null
+        sheet.sheetLayout.backgroundTintList = null
+        // Word tabs, no grey track or underline. Collapsed they are buttons, not a choice: a tap
+        // opens that page, whose own tabs then show which one is chosen. So both words read the
+        // same on the pill, in one face and size, and the choice (colour and the red dot inside
+        // the sheet, under its word) only comes in as the sheet opens. A word that changed face
+        // and size on a tap made the pill jump.
+        sheet.tabs.applyInkWordTabs(scrollable = false, dotLift = 11.dpToPx, plain = true)
+        sheet.tabs.setInkTabsChosen(0f)
+        // Mincho runs wide: at the old size "Migração de fonte" was cut between the icons.
+        sheet.toolbarTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
+
+        val goo = InkGooView(context).apply {
+            card = card@{
+                if (!isBindingInitialized) return@card null
+                val tabs = binding.bottomSheet.tabs
+                if (!tabs.isLaidOut) return@card null
+                tabs.getLocationOnScreen(inkLoc)
+                getLocationOnScreen(inkGooLoc)
+                val x = (inkLoc[0] - inkGooLoc[0]).toFloat()
+                val y = (inkLoc[1] - inkGooLoc[1]).toFloat()
+                inkCard.apply { set(x, y + INK_TABS_TOP.dpToPx, x + tabs.width, y + tabs.height - INK_TABS_CUT.dpToPx) }
+            }
+            presence = { if (isBindingInitialized) 1f - inkProgress.coerceIn(0f, 1f) else 0f }
+            content = listOf(sheet.tabs)
+        }
+        inkGoo = goo
+        // Between the page and the sheet: the sheet's tabs draw on the pill.
+        binding.browseLayout.addView(goo, binding.browseLayout.indexOfChild(sheet.root), CoordinatorLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        sheet.root.doOnLayout { updateInkSheet(inkProgress) }
+    }
+
+    /**
+     * Sumi: the collapsed sheet's peek that seats the tabs pill on the bar, sunk [INK_TABS_SINK]
+     * into it, the way the library's category drop sits: the ink then flares out to the bar on
+     * both sides. It used to float about 20dp above the bar (10dp of extra peek, for a neck), and
+     * a neck that long is drained, so its sides curved in under the pill, unlike the drop's.
+     * Worked out from where the tabs are in the sheet, so a font scale or a taller tab row still
+     * seats it; until the tabs are laid out, the old peek less that room.
+     */
+    private fun inkPeek(padding: Int): Int {
+        val root = binding.bottomSheet.root
+        val tabs = binding.bottomSheet.tabs
+        if (!tabs.isLaidOut || !root.isLaidOut) {
+            tabs.doOnLayout { if (isBindingInitialized) setBottomPadding() }
+            return 56.spToPx + padding
+        }
+        tabs.getLocationInWindow(inkLoc)
+        root.getLocationInWindow(inkGooLoc)
+        val tabsBottom = inkLoc[1] - inkGooLoc[1] + tabs.height
+        return padding + tabsBottom - INK_TABS_CUT.dpToPx - INK_TABS_SINK.dpToPx
+    }
+
+    private fun updateInkSheet(progress: Float) {
+        inkGoo ?: return
+        val sheet = binding.bottomSheet
+        inkProgress = progress
+        val open = progress.coerceIn(0f, 1f)
+        val closed = 1f - open
+        val side = (INK_TABS_SIDE.dpToPx * closed).toInt()
+        sheet.sheetLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            if (marginStart != side || marginEnd != side) {
+                marginStart = side
+                marginEnd = side
+            }
+        }
+        sheet.pill.alpha = 0f
+        // The lists only show once the sheet opens: collapsed, the page must show around the tabs pill.
+        sheet.pager.alpha = (open * 10f).coerceAtMost(1f)
+        sheet.pager.isInvisible = open == 0f
+        inkSheetRect?.apply {
+            alpha = (open * 255).toInt()
+            val r = MathUtils.lerp(ogRadius, deviceRadius.first, open)
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        inkGoo?.invalidate()
+    }
+
     fun setBottomSheetTabs(progress: Float) {
         val bottomSheet = binding.bottomSheet.root
         val halfStepProgress = (max(0.5f, progress) - 0.5f) * 2
@@ -406,7 +565,9 @@ class BrowseController :
                     ) * halfStepProgress
                 ).toInt()
         }
-        binding.bottomSheet.pill.alpha = (1 - progress) * 0.25f
+        // Sumi: the tabs are the ink pill itself, with no handle: this put the handle back under
+        // the "Extensions" tab on every slide, after the ink sheet had hidden it.
+        binding.bottomSheet.pill.alpha = if (isInk) 0f else (1 - progress) * 0.25f
         binding.bottomSheet.sheetToolbar.alpha = progress
         if (isControllerVisible) {
             activityBinding?.appBar?.alpha = (1 - progress * 3) + 0.5f
@@ -428,6 +589,15 @@ class BrowseController :
             153,
         )
         binding.bottomSheet.pager.alpha = progress * 10
+        if (isInk) {
+            // Settled shut, the ink is shut: a late slide event (or a rounding one) can leave the
+            // pill a few pixels wider than at rest after the sheet closed.
+            val ink = if (bottomSheet.sheetBehavior.isCollapsed()) 0f else progress
+            updateInkSheet(ink)
+            // The choice shows only once the sheet is opening: on the pill both words are buttons.
+            binding.bottomSheet.tabs.setInkTabsChosen(ink * 2f)
+            return
+        }
         binding.bottomSheet.tabs.setSelectedTabIndicatorColor(selectedColor)
         binding.bottomSheet.tabs.setTabTextColors(
             ColorUtils.blendARGB(
@@ -451,14 +621,22 @@ class BrowseController :
         )*/
     }
 
-    private fun setBottomPadding() {
+    /** How far the bar and the gesture area reach up from the bottom: the sheet sits above it. */
+    private fun sheetPadding(): Int {
         val bottomBar = activityBinding?.bottomNav
         val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
-        val padding = max(
+        return max(
             (-pad).toInt(),
             view?.rootWindowInsetsCompat?.getBottomGestureInsets() ?: 0,
         )
-        binding.bottomSheet.root.sheetBehavior?.peekHeight = 56.spToPx + padding
+    }
+
+    private fun setBottomPadding() {
+        val bottomBar = activityBinding?.bottomNav
+        val pad = bottomBar?.translationY?.minus(bottomBar.height) ?: 0f
+        val padding = sheetPadding()
+        binding.bottomSheet.root.sheetBehavior?.peekHeight = if (isInk) inkPeek(padding) else 56.spToPx + padding
+        if (isInk) binding.bottomSheet.root.post { if (isBindingInitialized) updateInkSheet(inkProgress) }
         binding.bottomSheet.root.extensionFrameLayout?.binding?.fastScroller?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             bottomMargin = -pad.toInt()
         }
@@ -527,6 +705,8 @@ class BrowseController :
     }
 
     override fun onDestroyView(view: View) {
+        inkGoo = null
+        inkSheetRect = null
         adapter = null
         snackbar?.dismiss()
         snackbar = null
@@ -575,6 +755,10 @@ class BrowseController :
         if (type.isEnter) {
             binding.bottomSheet.root.canExpand = true
             setBottomPadding()
+            if (isInk) {
+                updateInkSheet(inkProgress)
+                if (inkProgress == 0f) inkGoo?.rise()
+            }
             updateTitleAndMenu()
         }
     }
@@ -716,7 +900,24 @@ class BrowseController :
     }
 
     private fun performGlobalSearch(query: String) {
+        if (isInk) rememberSearch(query)
         router.pushController(GlobalSearchController(query).withFadeTransaction())
+    }
+
+    private val recentSearches: List<String>
+        get() = preferences.inkRecentSearches().get().split('\n').filter { it.isNotBlank() }
+
+    /** Keeps the newest searches first, each once, [MAX_RECENT_SEARCHES] at most. */
+    private fun rememberSearch(query: String) {
+        val trimmed = query.trim().replace('\n', ' ')
+        if (trimmed.isEmpty()) return
+        val list = (listOf(trimmed) + recentSearches.filterNot { it.equals(trimmed, ignoreCase = true) })
+            .take(MAX_RECENT_SEARCHES)
+        preferences.inkRecentSearches().set(list.joinToString("\n"))
+    }
+
+    private fun forgetSearch(query: String) {
+        preferences.inkRecentSearches().set(recentSearches.filterNot { it == query }.joinToString("\n"))
     }
 
     /**
@@ -748,6 +949,10 @@ class BrowseController :
     fun setSources(sources: List<IFlexible<*>>, lastUsed: SourceItem?) {
         adapter?.updateDataSet(sources, false)
         setLastUsedSource(lastUsed)
+        if (isInk) {
+            SourceStatusChecker.check(presenter.sources)
+            if (isControllerVisible) activityBinding?.searchToolbar?.countText = getSearchCount()
+        }
         if (isControllerVisible) {
             activityBinding?.appBar?.lockYPos = false
         }
@@ -756,6 +961,43 @@ class BrowseController :
     /**
      * Called to set the last used catalogue at the top of the view.
      */
+    // Read each time: the controller outlives a theme change, its views do not.
+    private val isInk: Boolean get() = activity?.isInkStyle() == true
+
+    private var inkUpdateCount by mutableIntStateOf(0)
+    private var inkUpdateNames by mutableStateOf<List<String>>(emptyList())
+    private var inkRecent by mutableStateOf<List<String>>(emptyList())
+
+    /** Sumi (design A): extensions waiting for an update, as a card above the sources. */
+    private val inkUpdatesCard by lazy {
+        InkComposeHeaderItem(-400) {
+            InkExtensionUpdates(
+                count = inkUpdateCount,
+                names = inkUpdateNames,
+                onOpen = { showSheet() },
+                onUpdate = {
+                    // The list opens too, so the downloads can be followed there.
+                    showSheet()
+                    binding.bottomSheet.root.updateAllFromCard()
+                },
+                // The list is padded 15dp for the tiles; 5dp more keeps the screen's 20dp.
+                horizontalInset = 5.dp,
+            )
+        }
+    }
+
+    /** Sumi (design A): the last searches across all sources, right under the search bar. */
+    private val inkRecentCard by lazy {
+        InkComposeHeaderItem(-401) {
+            InkRecentSearches(
+                queries = inkRecent,
+                onSearch = { performGlobalSearch(it) },
+                onRemove = { forgetSearch(it) },
+                horizontalInset = 5.dp,
+            )
+        }
+    }
+
     fun setLastUsedSource(item: SourceItem?) {
         adapter?.removeAllScrollableHeaders()
         // Added bottom-up: the recommendations sit right under "last used", above the languages.
@@ -768,6 +1010,30 @@ class BrowseController :
             adapter?.addScrollableHeader(item)
             adapter?.addScrollableHeader(LangItem(SourcePresenter.LAST_USED_KEY))
         }
+        refreshInkUpdates()
+    }
+
+    /**
+     * Sumi (design A): the recent searches, then the extension-updates card, sit above the rest,
+     * each only while it has something to show. Headers go in at the top, so both are taken out
+     * and put back in order whenever either comes or goes.
+     */
+    private fun refreshInkUpdates() {
+        if (!isInk) return
+        val adapter = adapter ?: return
+        inkUpdateCount = preferences.extensionUpdatesCount().get()
+        inkUpdateNames = presenter.extensionManager.installedExtensionsFlow.value
+            .filter { it.hasUpdate }.map { it.name }
+        inkRecent = recentSearches
+        val wantUpdates = inkUpdateCount > 0
+        val wantRecent = inkRecent.isNotEmpty()
+        val hasUpdates = adapter.scrollableHeaders.contains(inkUpdatesCard)
+        val hasRecent = adapter.scrollableHeaders.contains(inkRecentCard)
+        if (wantUpdates == hasUpdates && wantRecent == hasRecent) return
+        if (hasUpdates) adapter.removeScrollableHeader(inkUpdatesCard)
+        if (hasRecent) adapter.removeScrollableHeader(inkRecentCard)
+        if (wantUpdates) adapter.addScrollableHeader(inkUpdatesCard)
+        if (wantRecent) adapter.addScrollableHeader(inkRecentCard)
     }
 
     @Parcelize
@@ -775,5 +1041,20 @@ class BrowseController :
 
     companion object {
         const val HELP_URL = "https://tachiyomi.org/docs/guides/source-migration"
+
+        /** Sumi: how far in from each side the collapsed tabs pill sits, in dp. */
+        private const val INK_TABS_SIDE = 84
+
+        /** Sumi: how far below the top of the tab row the collapsed pill starts, in dp. */
+        private const val INK_TABS_TOP = 6
+
+        /** Sumi: how far above the bottom of the tab row the collapsed pill ends, in dp. */
+        private const val INK_TABS_CUT = 8
+
+        /** Sumi: how far the collapsed pill sinks into the bar, as the library's drop does, in dp. */
+        private const val INK_TABS_SINK = 2
+
+        /** Sumi: how many recent searches the row under the search bar keeps. */
+        private const val MAX_RECENT_SEARCHES = 8
     }
 }

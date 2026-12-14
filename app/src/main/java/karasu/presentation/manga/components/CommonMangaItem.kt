@@ -1,6 +1,7 @@
 package karasu.presentation.manga.components
 
 import androidx.compose.foundation.BorderStroke
+import karasu.presentation.component.ink.InkBrushLoading
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,11 +18,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import eu.kanade.tachiyomi.util.system.LocaleHelper
 import karasu.i18n.MR
 import karasu.presentation.library.components.LazyLibraryStaggeredGrid
 import karasu.domain.manga.models.MangaCover as MangaCoverModel
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 
 // TODO:
 // - custom cover ratio support for staggered grid
@@ -137,7 +137,7 @@ fun MangaComfortableGridItem(
                         }
                     )
                     if (isLoading) {
-                        LoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                        InkBrushLoading(modifier = Modifier.align(Alignment.Center), size = 36.dp)
                     }
                 }
             },
@@ -195,7 +195,7 @@ fun MangaCompactGridItem(
                     }
                 )
                 if (isLoading) {
-                    LoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                    InkBrushLoading(modifier = Modifier.align(Alignment.Center), size = 36.dp)
                 }
             }
         },
@@ -237,7 +237,7 @@ fun ContinueReadingButton(
     ) {
         Icon(
             modifier = Modifier.padding(4.dp),
-            imageVector = Icons.AutoMirrored.Default.MenuBook,
+            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
             contentDescription = stringResource(MR.strings.start_reading),
             tint = Color.White,
         )

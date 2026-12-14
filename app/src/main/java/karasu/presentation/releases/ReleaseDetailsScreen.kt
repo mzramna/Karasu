@@ -1,6 +1,8 @@
 package karasu.presentation.releases
 
 import android.text.format.DateFormat
+import karasu.presentation.component.ink.InkBrushLoading
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,23 +16,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import dev.icerock.moko.resources.compose.pluralStringResource
 import dev.icerock.moko.resources.compose.stringResource
 import eu.kanade.tachiyomi.source.RELEASE_GENRE_NAMES
@@ -46,6 +52,8 @@ import karasu.presentation.KarasuScaffold
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import karasu.presentation.theme.inkTitleLarge
+import karasu.presentation.theme.inkTitleMedium
 
 /**
  * A series from the "Releases" window: what the catalogue says about it, and a way to look for it
@@ -67,6 +75,7 @@ fun ReleaseDetailsScreen(
     onOpenLink: (String) -> Unit,
 ) {
     val shown = detail?.release ?: release
+    val ink = LocalContext.current.isInkStyle()
     KarasuScaffold(
         onNavigationIconClicked = onBack,
         title = shown.title,
@@ -95,16 +104,17 @@ fun ReleaseDetailsScreen(
                             model = shown.cover,
                             contentDescription = stringResource(MR.strings.cover_of_image),
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(120.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.width(120.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(if (ink) 14.dp else 8.dp)),
                         )
                         Column(modifier = Modifier.padding(top = if (detail?.banner != null) 64.dp else 0.dp)) {
                             Text(
                                 text = stringResource(MR.strings.experimental),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary,
+                                // Sumi keeps red for what needs the eye; this label stays quiet.
+                                color = if (ink) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary,
                             )
-                            Text(text = shown.title, style = MaterialTheme.typography.titleLarge)
+                            Text(text = shown.title, style = MaterialTheme.typography.inkTitleLarge)
                             Text(
                                 text = listOfNotNull(typeLabel(shown), statusLabel(shown.status), shown.start?.let(::dateLabel)).joinToString(" · "),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -122,17 +132,33 @@ fun ReleaseDetailsScreen(
             }
 
             item {
-                Button(
-                    onClick = onSearch,
-                    enabled = !searching,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                ) {
+                val label: @Composable () -> Unit = {
                     if (searching) {
-                        CircularProgressIndicator(modifier = Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                        InkBrushLoading(
+                            size = 20.dp,
+                            color = if (ink) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+                        )
                     } else {
                         Icon(Icons.Filled.Search, contentDescription = null)
                     }
                     Text(stringResource(MR.strings.releases_search_sources), modifier = Modifier.padding(start = 8.dp))
+                }
+                if (ink) {
+                    // Sumi: a hairline pill, the same as the other secondary actions, not a red slab.
+                    OutlinedButton(
+                        onClick = onSearch,
+                        enabled = !searching,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 16.dp),
+                    ) { label() }
+                } else {
+                    Button(
+                        onClick = onSearch,
+                        enabled = !searching,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    ) { label() }
                 }
             }
 
@@ -141,7 +167,7 @@ fun ReleaseDetailsScreen(
             }
             if (loading) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { InkBrushLoading() }
                 }
             } else if (failed) {
                 item { Note(stringResource(MR.strings.releases_details_failed)) }
@@ -219,7 +245,7 @@ fun ReleaseDetailsScreen(
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.inkTitleMedium)
         content()
     }
 }

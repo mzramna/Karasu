@@ -17,6 +17,60 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
   Tailscale)
 - Chapters the Suwayomi server has already downloaded can be copied from it instead of the source
 - Backups can also be sent to the Suwayomi server when created, and restored from it
+- Sumi theme (Washi in light mode): ink on paper with a shu-red seal accent and Shippori Mincho headings. It is the default theme on new installs; an existing theme choice is kept
+- TRAWL as a second Cloudflare solver (Settings → Advanced → TRAWL URL), asked through its FlareSolverr-compatible API after FlareSolverr when the WebView can't clear a challenge
+
+### Changes
+- Dialogs under the Sumi theme sit on the raised ink surface, with Mincho titles; settings group headers use the theme's title face
+- New logo: the crow before the sun, on the launcher icon, the alternate icons and the themed (monochrome) icon
+- The logo on onboarding, About and the "more" menu follows the theme's colours
+- Under Sumi: unread/download counts are hanko seals, library covers give slightly under a finger, and section titles (library categories, recents, series details, chapter transitions, release calendar and details, update errors) use Mincho; stats numbers use the display face; the bottom bar is a sheet with rounded top corners
+- Under Sumi: chips are pills with an ink hairline, the search bar has a hairline border, snackbars read as paper on ink, and Compose cards, dialogs and chips take the Sumi surfaces and softer corners instead of Material's violet-grey defaults; group titles in sources, downloads, reader settings, filter and category sheets use Mincho
+- Under Sumi, the main screens follow the Sumi layouts: the library opens with a summary, a "continue" card for the last read series and category tabs; series details show a large Mincho title over the cover, a stats row (chapters, pace, read), a round "continue" button and chapters on an ink timeline; recents become a journal with a digest of new chapters and a timeline of what you read; browse shows sources as tiles with an extension-updates card; the reader has a floating title pill, round buttons and a thin progress line on the side; the bottom bar is a floating pill with a release calendar tab
+- Loading indicators are a turning ensō brush stroke in the theme's colour: it paints the circle from a heavy head and lifts off the tail, with bristle grooves, dry fibres, a wet halo and, on Android 13 and up, a paper grain. The reader's page loading grows the stroke with its progress
+- The Compose theme is read once per screen instead of on every recomposition, including inside list items
+- The default user agent follows the installed WebView's Chrome version (Chrome 149 at least) instead of a fixed Chrome 135, so it never falls behind. Leave the setting empty for this; a user agent of your own is kept (from Mihon)
+- WebViews send client hints that agree with their user agent, as Chrome does, instead of naming "Android WebView" next to a Chrome user agent (from Mihon)
+
+### Fixes
+- FlareSolverr requests now send their `cmd`, which FlareSolverr refuses a request without, and ask for the cookies alone
+- Pages read from archives (CBZ/CBR/7z) are no longer corrupted when the reader asks for them in pieces (from Mihon)
+- A WebView renderer that dies no longer takes the app down, in the WebView screen and while solving Cloudflare (from Mihon)
+- The WebView screen uses the source's user agent again
+- The WebView screen only sends a source's headers to that source, not to every site a link leads to, and leaves out an `Origin` header, which got the page killed (from Mihon)
+- Requests that hit the same Cloudflare challenge together wait for one WebView instead of each opening its own; challenges are also told apart by Cloudflare's `cf-mitigated` header (from Mihon)
+- Two backups made in the same minute no longer share a name, and backup and log names use English digits in every language (from Mihon)
+- Cancelling a download no longer reports its pages as failed (from Mihon)
+- A failed extension update no longer leaves the installed one broken (from Mihon)
+- Editing a text setting of an extension no longer crashes on some extensions (from yokai)
+- An extension filter in an unknown state is shown unchecked instead of crashing (from Mihon)
+
+## [1.15.0]
+### Additions
+- Scanlator priority per series (chapter sort sheet): one row per chapter number, from the preferred group, falling back to the others. Read marks carry across groups, and updates and auto-download follow the choice
+- Duplicate finder (Settings): series that appear twice in the library, by shared id or by title, to merge into one or remove
+- Auto-scroll for reading in bed (reader settings): fixed time per page or timed by the text on screen. A tap only pauses; scrolling back turns it off. It stops at the end of each chapter, only then marks it read after you answer, and lets the phone lock. Optional sleep timer
+- Auto-scroll learns your pace from pages you turn early or go back to, offers the way back to where you fell asleep, and dims the screen as the sleep timer runs out
+- Personal notes per series, shown on its page. They are in backups (Mihon's notes are read), follow a migration and are sent along with Yatagarasu sync (the server does not store them yet)
+- Bookmark a page by long pressing it, with an optional note. *Saved pages* (More menu, or a series' menu) is a gallery that opens each one without moving your reading progress back
+- Notify after N chapters (a series' menu): stay quiet until 3, 5 or 10 unread chapters have piled up
+- Update errors screen (Settings, or tap the error notification): every series that failed in the last library update, with migration one tap away
+- Add several series at once: *Select* in a source's or global search's menu; categories are asked once and series already in the library are skipped
+- Skip ad pages: long press one and choose *Always skip this page*; look-alikes in other chapters are passed over. Manage the list in reader settings
+- New home screen widgets: *Continue reading* (the next chapter with a Resume button, sized from 1×1 to tablet), *Shortcuts* (library, search, last source, downloads) and *Your week* (chapters and about how long you read over the last 7 days)
+- The updates and release widgets were redone: unread count on each cover, a refresh button and the last update time, the whole week side by side on a tablet, and colours that follow the app's theme, AMOLED included. A failed load says so instead of spinning, and a locked app shows no covers
+
+
+### Fixes
+- Changing the excluded scanlators refreshes the chapter list right away (from yokai)
+- A source that fails to give the details no longer takes the chapter list down with it, and browsing and global search ask for details the same way the rest of the app does (from yokai)
+- Excluding a scanlator now also hides its chapters that came from a merged source, in the list, the reader and update notifications
+- Restoring a backup over a series with excluded scanlators no longer duplicates their chapters
+
+### Other
+- Excluded scanlators moved to their own table (from yokai)
+- Sources may now implement only what they use of `HttpSource` (from yokai)
+- Update voyager to 2.2.21-1.10.3 and jsoup to 1.23.2 (from yokai)
 
 ## [1.14.2]
 

@@ -19,7 +19,7 @@ fun runCommand(command: String): String {
 }
 
 @Suppress("PropertyName")
-val _versionName = "1.14.2"
+val _versionName = "1.16.1"
 val betaCount by lazy {
     val betaTags = runCommand("git tag -l --sort=refname v${_versionName}-b*")
 
@@ -61,7 +61,7 @@ android {
     }
     defaultConfig {
         applicationId = "eu.kanade.tachiyomi"
-        versionCode = 170
+        versionCode = 173
         versionName = _versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled = true
@@ -154,6 +154,17 @@ android {
     }
 
     namespace = "eu.kanade.tachiyomi"
+}
+
+// The ink's screen tests (InkOpeningFramesTest) draw with Robolectric's native graphics and
+// hardware rendering, so outline clipping and shadows show as they do on the phone.
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+    systemProperty("robolectric.conscryptMode", "OFF")
+    // The Android framework jar Robolectric downloads at run time, from the same mirror.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+    maxHeapSize = "2g"
 }
 
 dependencies {

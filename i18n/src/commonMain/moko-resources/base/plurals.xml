@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <plurals name="release_calendar_this_week">
+        <item quantity="one">%1$d expected this week</item>
+        <item quantity="other">%1$d expected this week</item>
+    </plurals>
+    <plurals name="release_calendar_series">
+        <item quantity="one">%1$d series</item>
+        <item quantity="other">%1$d series</item>
+    </plurals>
     <plurals name="release_miss_grace_days">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
@@ -32,6 +40,16 @@
     <plurals name="chapters_plural">
         <item quantity="one">%1$s chapter</item>
         <item quantity="other">%1$s chapters</item>
+    </plurals>
+
+    <plurals name="appwidget_series_count">
+        <item quantity="one">%1$d series</item>
+        <item quantity="other">%1$d series</item>
+    </plurals>
+
+    <plurals name="appwidget_unread_chapters">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
     </plurals>
 
     <plurals name="missing_chapters_count">
@@ -217,5 +235,17 @@
     <plurals name="releases_count_value">
         <item quantity="one">%d series</item>
         <item quantity="other">%d series</item>
+    </plurals>
+    <plurals name="ink_new_chapters_count">
+        <item quantity="one">%d new chapter</item>
+        <item quantity="other">%d new chapters</item>
+    </plurals>
+    <plurals name="ink_library_new_chapters">
+        <item quantity="one">%1$d new chapter</item>
+        <item quantity="other">%1$d new chapters</item>
+    </plurals>
+    <plurals name="ink_sources_count">
+        <item quantity="one">%d source</item>
+        <item quantity="other">%d sources</item>
     </plurals>
 </resources>

@@ -1,6 +1,10 @@
 package karasu.core.di
 
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import karasu.domain.manga.interactor.SetExcludedScanlators
+import karasu.domain.manga.interactor.GetExcludedScanlators
+import karasu.domain.manga.ExcludedScanlatorsRepository
+import karasu.data.manga.ExcludedScanlatorsRepositoryImpl
 import eu.kanade.tachiyomi.source.MergedSourceFallback
 import eu.kanade.tachiyomi.util.chapter.MergedSourceSync
 import android.app.Application
@@ -99,7 +103,7 @@ fun domainModule() = module {
     factory { BuildRuleInputs(get(), get(), get(), get(), get(), get(), get()) }
     factory { PrepareShelfCbz(get(), get()) }
     factory { SyncKoreaderShelf(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    factory { SyncYatagarasuLibrary(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    factory { SyncYatagarasuLibrary(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 
     // One reachability and one transport for the whole app: the last-good-address memory and the
     // "server is down, stop asking" back-off are only worth anything when everyone shares them.
@@ -138,6 +142,8 @@ fun domainModule() = module {
 
     single<MangaRepository> { MangaRepositoryImpl(get()) }
     factory { GetManga(get()) }
+    factory { karasu.domain.manga.duplicates.FindDuplicates(get(), get(), get()) }
+    factory { karasu.domain.manga.duplicates.MergeLibraryEntries(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factory { GetLibraryManga(get(), get(), get()) }
     factory { InsertManga(get()) }
     factory { UpdateManga(get()) }
@@ -175,12 +181,16 @@ fun domainModule() = module {
     single { MergedSourceHealth(get(), get(), get(), get()) }
     factory { MergedSourceSync(get(), get(), get(), get(), get(), get()) }
 
+    single<ExcludedScanlatorsRepository> { ExcludedScanlatorsRepositoryImpl(get()) }
+    factory { GetExcludedScanlators(get()) }
+    factory { SetExcludedScanlators(get()) }
+
     factory { SetMangaCategories(get(), get(), get()) }
 
     single<ChapterRepository> { ChapterRepositoryImpl(get()) }
     factory { DeleteChapter(get()) }
     factory { GetAvailableScanlators(get()) }
-    factory { GetChapter(get(), get(), get(), get()) }
+    factory { GetChapter(get(), get(), get(), get(), get(), get()) }
     factory { InsertChapter(get()) }
     factory { UpdateChapter(get(), get()) }
 

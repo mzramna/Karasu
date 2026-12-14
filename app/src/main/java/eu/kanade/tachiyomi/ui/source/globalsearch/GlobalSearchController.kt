@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.source.globalsearch
 
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.Icons
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -24,6 +26,10 @@ import eu.kanade.tachiyomi.ui.main.SearchControllerInterface
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
 import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
+import eu.kanade.tachiyomi.util.addToLibrary
+import eu.kanade.tachiyomi.ui.source.BulkAddMode
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ActionMode
 import eu.kanade.tachiyomi.util.system.extensionIntentForText
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
@@ -87,6 +93,10 @@ open class GlobalSearchController(
     private var snack: Snackbar? = null
     private var lastPosition: Int = -1
 
+    /** Entries picked for bulk add. Kept here: the card adapters are nested and recycled. */
+    private val picks = LinkedHashMap<Long, Manga>()
+    private var selection: ActionMode? = null
+
     /**
      * Called when controller is initialized.
      */
@@ -121,6 +131,10 @@ open class GlobalSearchController(
      * @param manga clicked item containing manga information.
      */
     override fun onMangaClick(manga: Manga) {
+        if (selection != null) {
+            togglePick(manga)
+            return
+        }
         // Open MangaController.
         lastPosition = adapter?.currentItems?.indexOfFirst { it.source.id == manga.source } ?: -1
         router.pushController(
@@ -136,6 +150,10 @@ open class GlobalSearchController(
      */
     override fun onMangaLongClick(position: Int, adapter: GlobalSearchCardAdapter) {
         val manga = adapter.getItem(position)?.manga ?: return
+        if (selection != null) {
+            togglePick(manga)
+            return
+        }
 
         val view = view ?: return
         val activity = activity ?: return
@@ -189,6 +207,8 @@ open class GlobalSearchController(
     override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
         // Inflate menu.
         inflater.inflate(R.menu.catalogue_new_list, menu)
+        // Added here, not in the xml: the migration search shares that file.
+        view?.context?.let { menu.add(Menu.NONE, R.id.action_select, Menu.NONE, it.getString(MR.strings.select_manga)) }
 
         // Initialize search menu
         activityBinding?.searchToolbar?.setQueryHint(view?.context?.getString(MR.strings.global_search), false)
@@ -204,9 +224,57 @@ open class GlobalSearchController(
             applicationContext?.extensionIntentForText(it ?: "")?.let { intent ->
                 safeStartActivity(intent)
             }
+            selection?.finish()
+            if (isBindingInitialized && !it.isNullOrBlank()) binding.emptyView.hide()
             presenter.search(it ?: "")
             setTitle() // Update toolbar title
             true
+        }
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId != R.id.action_select) return super.onOptionsItemSelected(item)
+        startSelecting()
+        return true
+    }
+
+    fun isPicked(manga: Manga) = manga.id in picks
+
+    private fun startSelecting() {
+        val view = view ?: return
+        selection = (activity as? AppCompatActivity)?.startSupportActionMode(
+            BulkAddMode(view, { picks.size }, ::addPicks) {
+                selection = null
+                picks.clear()
+                showPicks()
+            },
+        )
+    }
+
+    private fun togglePick(manga: Manga) {
+        val id = manga.id ?: return
+        if (picks.remove(id) == null) picks[id] = manga
+        showPicks()
+        selection?.invalidate()
+    }
+
+    private fun showPicks() {
+        adapter?.allBoundViewHolders?.forEach { (it as? GlobalSearchHolder)?.showPicks() }
+    }
+
+    private fun addPicks() {
+        val activity = activity ?: return
+        val chosen = picks.values.toList()
+        val refresh = { adapter?.allBoundViewHolders?.forEach { (it as? GlobalSearchHolder)?.updateAll() } }
+        viewScope.launchIO {
+            chosen.addToLibrary(
+                activity,
+                onAdded = {
+                    refresh()
+                    view?.snack(MR.strings.added_to_library)
+                },
+                onMoved = { refresh() },
+            )
         }
     }
 
@@ -259,6 +327,10 @@ open class GlobalSearchController(
         binding.recycler.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(view.context)
         binding.recycler.adapter = adapter
         scrollViewWith(binding.recycler, padBottom = true)
+        // Opened with nothing typed yet: the crow and one line on what this screen does.
+        if (presenter.query.isBlank() && extensionFilter == null) {
+            binding.emptyView.show(Icons.Outlined.Search, MR.strings.global_search_start)
+        }
         if (extensionFilter != null) {
             customTitle = view.context?.getString(MR.strings.loading)
             setTitle()
@@ -274,6 +346,7 @@ open class GlobalSearchController(
     }
 
     override fun onDestroyView(view: View) {
+        selection?.finish()
         adapter = null
         snack?.dismiss()
         snack = null
@@ -335,6 +408,12 @@ open class GlobalSearchController(
             }
         }
         adapter?.updateDataSet(searchResult)
+        // A search with no source to ask leaves nothing on screen: say why, with the crow.
+        if (searchResult.isEmpty() && presenter.query.isNotBlank()) {
+            binding.emptyView.show(Icons.Outlined.Search, MR.strings.no_sources_yet)
+        } else if (searchResult.isNotEmpty()) {
+            binding.emptyView.hide()
+        }
     }
 
     /**

@@ -6,12 +6,28 @@ import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.util.TypedValue
+import android.widget.TextView
+import androidx.annotation.ColorInt
+import androidx.core.view.children
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.NestedScrollView
 import androidx.viewpager.widget.ViewPager
 import com.google.android.material.tabs.TabLayout
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.TabbedBottomSheetBinding
+import eu.kanade.tachiyomi.util.system.getResourceColor
+import eu.kanade.tachiyomi.util.view.applyInkWordTabs
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import eu.kanade.tachiyomi.util.view.themeTypeface
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.expand
@@ -32,6 +48,18 @@ abstract class TabbedBottomSheetDialog(private val activity: Activity) :
         binding.pager.offscreenPageLimit = 2
         binding.pager.adapter = adapter
         binding.tabs.setupWithViewPager(binding.pager)
+        if (activity.isInkStyle()) inkTabs()
+    }
+
+    /** Design A: word tabs with a red dot under the chosen one ([applyInkWordTabs]). */
+    private fun inkTabs() {
+        val tabs = binding.tabs
+        tabs.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            marginStart = 8.dpToPx
+            topMargin = 14.dpToPx
+            bottomMargin = 4.dpToPx
+        }
+        tabs.applyInkWordTabs(scrollable = true)
     }
 
     override fun onStart() {
