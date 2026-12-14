@@ -2,6 +2,9 @@ package karasu.domain.koreader
 
 import eu.kanade.tachiyomi.core.preference.Preference
 import eu.kanade.tachiyomi.core.preference.PreferenceStore
+import karasu.domain.sync.SyncServerKind
+import karasu.domain.sync.SyncServerSettings
+import karasu.domain.sync.SyncState
 
 /**
  * Settings for pushing chapters to a self-hosted KOReader shelf.
@@ -10,15 +13,16 @@ import eu.kanade.tachiyomi.core.preference.PreferenceStore
  * ones the KOReader plugin reported as finished. Nothing here is on by default — an empty
  * [serverUrl] is what "feature off" looks like, so no job runs until one is entered.
  */
-class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
+class KoreaderPreferences(private val preferenceStore: PreferenceStore) : SyncServerSettings {
 
-    /**
-     * Send the shelf to the Suwayomi server configured for sync instead of a separate container. Its address,
-     * login and LAN/fallback switching are then the ones of the Suwayomi settings, and [serverUrl],
-     * [fallbackServerUrl] and [apiKey] are not used. The companion features (library sync, downloads, backups,
-     * translation) are off in this mode.
-     */
-    fun useSuwayomi() = preferenceStore.getBoolean("koreader_use_suwayomi", false)
+    override val kind = SyncServerKind.YATAGARASU
+
+    override val state = SyncState(preferenceStore, kind.prefix)
+
+    /** Library sync runs when an address is set and [syncLibrary] is on. */
+    override fun isUsable(): Boolean = syncLibrary().get() && isConfigured()
+
+    override fun isConfigured(): Boolean = serverUrl().get().isNotBlank() || fallbackServerUrl().get().isNotBlank()
 
     /** Base URL of the companion server (LAN), e.g. `http://192.168.1.10:3080`. Blank disables sync. */
     fun serverUrl() = preferenceStore.getString("koreader_server_url", "")
@@ -40,16 +44,16 @@ class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
      * the hub is usually plain http on the LAN. The password slot is never sent, and `isLogged` needs it, so a
      * restored tracker still asks for sign-in.
      */
-    fun syncTrackerTokens() = preferenceStore.getBoolean("yata_sync_tracker_tokens", false)
+    override fun syncTrackerTokens() = preferenceStore.getBoolean("yata_sync_tracker_tokens", false)
 
     /** Pull already-downloaded CBZ chapters directly from Yatagarasu/Suwayomi over LAN before hitting the web source. */
-    fun preferServerDownloads() = preferenceStore.getBoolean("yata_prefer_server_downloads", false)
+    override fun preferServerDownloads() = preferenceStore.getBoolean("yata_prefer_server_downloads", false)
 
     /** When a chapter is missing on Yatagarasu, ask Suwayomi to download it first before falling back to web. */
-    fun acquireViaServer() = preferenceStore.getBoolean("yata_acquire_via_server", false)
+    override fun acquireViaServer() = preferenceStore.getBoolean("yata_acquire_via_server", false)
 
     /** Automatically upload created backups to the Yatagarasu server vault. */
-    fun autoUploadBackups() = preferenceStore.getBoolean("yata_auto_upload_backups", false)
+    override fun autoUploadBackups() = preferenceStore.getBoolean("yata_auto_upload_backups", false)
 
     /**
      * Ids of the manga that get pushed, as strings.
@@ -77,13 +81,13 @@ class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
     fun maxManga() = preferenceStore.getInt("koreader_max_manga", 10)
 
     /** Hours between automatic syncs. 0 turns the periodic job off, leaving manual sync. */
-    fun syncInterval() = preferenceStore.getInt("koreader_sync_interval", 12)
+    override fun syncInterval() = preferenceStore.getInt("koreader_sync_interval", 12)
 
     /** Whether a chapter the plugin reports as finished is marked read in the library. */
     fun markReadFromDevice() = preferenceStore.getBoolean("koreader_mark_read", true)
 
     /** Uploads are whole CBZ files, so metered connections are opt-in. */
-    fun onlyOverWifi() = preferenceStore.getBoolean("koreader_only_over_wifi", true)
+    override fun onlyOverWifi() = preferenceStore.getBoolean("koreader_only_over_wifi", true)
 
     /**
      * Whether a chapter's pages are cut into e-reader-sized pieces before being uploaded.
@@ -137,17 +141,4 @@ class KoreaderPreferences(private val preferenceStore: PreferenceStore) {
 
     /** Already localised when written, because only the job knows what happened. */
     fun lastSyncSummary() = preferenceStore.getString(Preference.appStateKey("koreader_last_sync_summary"), "")
-
-    /** Natural keys (`sourceId|url`) of favorite manga seen in the last library reconcile. */
-    fun syncedMangaKeys() = preferenceStore.getStringSet(Preference.appStateKey("yata_synced_manga_keys"), emptySet())
-
-    fun lastLibrarySyncAt() = preferenceStore.getLong(Preference.appStateKey("yata_last_library_sync_at"), 0L)
-
-    fun lastLibrarySyncSummary() = preferenceStore.getString(Preference.appStateKey("yata_last_library_sync_summary"), "")
-
-    /** Extensions reported by the server/other devices that are not installed on this device. */
-    fun missingExtensions() = preferenceStore.getStringSet(Preference.appStateKey("yata_missing_extensions"), emptySet())
-
-    /** Package names of missing extensions reported by the server, for assisted installation. */
-    fun missingExtensionPkgs() = preferenceStore.getStringSet(Preference.appStateKey("yata_missing_extension_pkgs"), emptySet())
 }

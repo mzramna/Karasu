@@ -37,18 +37,15 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.util.system.toast
-import karasu.data.suwayomi.ServerBackupTransfer
-import karasu.data.suwayomi.ServerSyncApi
 import karasu.domain.DialogHostState
-import karasu.domain.koreader.models.RemoteBackupInfo
-import karasu.domain.suwayomi.ServerPreferences
-import karasu.domain.suwayomi.models.BackupInfo
+import karasu.domain.sync.models.RemoteBackupInfo
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import karasu.domain.sync.SyncServers
 import karasu.i18n.MR
 import karasu.presentation.component.LabeledCheckbox
 import karasu.util.lang.getString
@@ -117,9 +114,9 @@ suspend fun DialogHostState.awaitCreateBackup(
     uri: Uri,
 ): Unit = dialog { cont ->
     var options by mutableStateOf(BackupOptions())
-    // Only offered when sync with the server is on, so a person who never set it up never sees it.
-    val canUpload = remember { Injekt.get<ServerSyncApi>().isEnabled }
-    var upload by remember { mutableStateOf(canUpload && Injekt.get<ServerPreferences>().uploadManualBackups().get()) }
+    // Only offered when a server that keeps backups is set up, so a person who never set one up never sees it.
+    val canUpload = remember { Injekt.get<SyncServers>().configured().any { it.canUploadBackups } }
+    var upload by remember { mutableStateOf(false) }
 
     InkAlertDialog(
         onDismissRequest = { cont.cancel() },
@@ -167,114 +164,6 @@ suspend fun DialogHostState.awaitCreateBackup(
             }
         },
     )
-}
-
-/**
- * Lists the backups stored on the Suwayomi server, downloads the chosen one and hands it to the
- * regular restore confirmation — from there it is an ordinary restore from a file.
- */
-suspend fun DialogHostState.awaitRestoreFromServer(context: Context) {
-    val api = Injekt.get<ServerSyncApi>()
-    val picked = dialog<BackupInfo?> { cont ->
-        ServerBackupPicker(
-            context = context,
-            api = api,
-            onPick = { cont.resume(it) },
-            onDismiss = { cont.resume(null) },
-        )
-    } ?: return
-
-    context.toast(MR.strings.suwayomi_restore_downloading)
-    val uri = try {
-        withContext(Dispatchers.IO) { Injekt.get<ServerBackupTransfer>().downloadForRestore(picked) }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        context.toast(context.getString(MR.strings.suwayomi_restore_failed, e.message ?: e::class.simpleName.orEmpty()))
-        return
-    }
-    val results = try {
-        Pair(BackupFileValidator().validate(context, uri), null)
-    } catch (e: Exception) {
-        Pair(null, e)
-    }
-    awaitRestoreBackup(context, uri, results)
-}
-
-private sealed interface ServerBackups {
-    data object Loading : ServerBackups
-    data class Loaded(val items: List<BackupInfo>) : ServerBackups
-    data class Failed(val message: String) : ServerBackups
-}
-
-@Composable
-private fun ServerBackupPicker(
-    context: Context,
-    api: ServerSyncApi,
-    onPick: (BackupInfo) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var state by remember { mutableStateOf<ServerBackups>(ServerBackups.Loading) }
-    LaunchedEffect(Unit) {
-        state = try {
-            ServerBackups.Loaded(withContext(Dispatchers.IO) { api.listBackups() })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ServerBackups.Failed(e.message ?: e::class.simpleName.orEmpty())
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(text = stringResource(AR.string.cancel)) }
-        },
-        title = { Text(text = stringResource(MR.strings.suwayomi_restore_choose_title)) },
-        text = {
-            when (val current = state) {
-                ServerBackups.Loading -> Text(text = stringResource(MR.strings.suwayomi_restore_loading))
-                is ServerBackups.Failed ->
-                    Text(text = context.getString(MR.strings.suwayomi_restore_failed, current.message))
-                is ServerBackups.Loaded -> if (current.items.isEmpty()) {
-                    Text(text = stringResource(MR.strings.suwayomi_restore_none))
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                        items(current.items, key = { it.id }) { backup ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPick(backup) }
-                                    .padding(vertical = 8.dp),
-                            ) {
-                                Text(text = backup.name, style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    text = describe(context, backup),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    )
-}
-
-private fun describe(context: Context, backup: BackupInfo): String {
-    val age = DateUtils.getRelativeTimeSpanString(
-        backup.createdAt,
-        System.currentTimeMillis(),
-        DateUtils.MINUTE_IN_MILLIS,
-    )
-    val size = Formatter.formatShortFileSize(context, backup.sizeBytes)
-    val device = backup.device?.takeIf { it.isNotBlank() }
-    return if (device == null) {
-        context.getString(MR.strings.suwayomi_backup_item, age, size)
-    } else {
-        context.getString(MR.strings.suwayomi_backup_item_device, device, age, size)
-    }
 }
 
 suspend fun DialogHostState.awaitSelectRemoteBackup(

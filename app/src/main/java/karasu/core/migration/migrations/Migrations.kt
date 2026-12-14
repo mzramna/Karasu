@@ -11,7 +11,7 @@ val migrations: ImmutableList<Migration> = persistentListOf(
     SetupExtensionUpdateMigration(),
     SetupKoreaderSyncMigration(),
     SetupLibraryUpdateMigration(),
-    SetupSuwayomiSyncMigration(),
+    SetupServerSyncMigration(),
 
     // Karasu fork
     CutoutMigration(),

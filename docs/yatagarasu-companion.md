@@ -1,6 +1,7 @@
 # Yatagarasu Companion v2 (Unified Sync, Suwayomi Bridge, Downloads, Translation & Backups)
 
 Yatagarasu v2 extends the KOReader shelf (`docs/koreader-sync.md`) into a unified self-hosted companion for Karasu.
+In the app, Yatagarasu is one of the two library sync servers (the other is an official Suwayomi-Server); both share the same sync model, settings and conflict rules, see `docs/server-sync.md`.
 Every v1 endpoint (`/api/health`, `/api/shelf`, `/api/shelf/{chapterId}`, `/api/shelf/{chapterId}/file`, `/api/shelf/{chapterId}/read`, `/plugin.zip`) remains unchanged and backwards-compatible.
 
 ## Architecture

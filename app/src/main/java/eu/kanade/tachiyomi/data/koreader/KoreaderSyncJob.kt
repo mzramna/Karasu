@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit
 import karasu.data.koreader.KoreaderApi
 import karasu.domain.koreader.KoreaderPreferences
 import karasu.domain.koreader.interactor.SyncKoreaderShelf
-import karasu.domain.koreader.interactor.SyncYatagarasuLibrary
 import karasu.i18n.MR
 import karasu.util.lang.getString
 import kotlinx.coroutines.CancellationException
@@ -28,7 +27,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /**
- * Periodic and manual reconcile of the KOReader shelf and Yatagarasu companion library sync.
+ * Periodic and manual reconcile of the KOReader shelf. The library sync with Yatagarasu is `ServerSyncJob`, the
+ * same job as Suwayomi's.
  *
  * Deliberately not a foreground worker. A first sync of many chapters can outlive WorkManager's
  * execution window, but the run is a reconcile — whatever reached the shelf stays there, and the
@@ -42,60 +42,24 @@ class KoreaderSyncJob(context: Context, workerParams: WorkerParameters) :
         val preferences = Injekt.get<KoreaderPreferences>()
         if (!isConfigured()) return Result.success()
 
-        // The library sync is a companion feature, off in Suwayomi mode even if its switch was left on.
-        val syncLibEnabled = preferences.syncLibrary().get() && Injekt.get<KoreaderApi>().isConfigured
-        var shelfResult: SyncKoreaderShelf.Summary? = null
-        var shelfError: Exception? = null
-        var libResult: SyncYatagarasuLibrary.Summary? = null
-        var libError: Exception? = null
-
-        try {
+        return try {
             val res = Injekt.get<SyncKoreaderShelf>().await()
             Logger.i {
                 "KOReader shelf synced: ${res.uploaded} uploaded, ${res.removed} removed, " +
                     "${res.markedRead} marked read, ${res.queuedForDownload} queued"
             }
-            shelfResult = res
+            record(
+                preferences,
+                if (isShelfIdle(res)) applicationContext.getString(MR.strings.koreader_sync_nothing_to_do) else describeShelfCounts(res),
+            )
+            Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "KOReader shelf sync failed" }
-            shelfError = e
+            record(preferences, describeFailure(e))
+            if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.failure()
         }
-
-        if (syncLibEnabled) {
-            try {
-                val res = Injekt.get<SyncYatagarasuLibrary>().await()
-                val libSummary = describeLibrary(res)
-                preferences.lastLibrarySyncSummary().set(libSummary)
-                Logger.i {
-                    "Yatagarasu library synced: $libSummary " +
-                        "(missing extensions: ${res.missingExtensions}, total: ${res.totalLibraryManga})"
-                }
-                libResult = res
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(e) { "Yatagarasu library sync failed" }
-                libError = e
-            }
-        }
-
-        if (shelfResult == null && (!syncLibEnabled || libResult == null)) {
-            val primaryError = libError ?: shelfError
-            record(preferences, describeFailure(primaryError))
-            return if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.failure()
-        }
-
-        val summary = buildCombinedSummary(
-            shelfResult = shelfResult,
-            shelfError = shelfError,
-            syncLibEnabled = syncLibEnabled,
-            libResult = libResult,
-            libError = libError,
-        )
-        record(preferences, summary)
-        return Result.success()
     }
 
     private fun record(preferences: KoreaderPreferences, summary: String) {
@@ -121,59 +85,8 @@ class KoreaderSyncJob(context: Context, workerParams: WorkerParameters) :
             result.queuedForDownload,
         )
 
-    private fun describeLibrary(result: SyncYatagarasuLibrary.Summary): String {
-        val deltas = buildList {
-            if (result.mangaAdded > 0) {
-                add(applicationContext.getString(MR.strings.yata_delta_manga_added, result.mangaAdded))
-            }
-            if (result.mangaRemoved > 0) {
-                add(applicationContext.getString(MR.strings.yata_delta_manga_removed, result.mangaRemoved))
-            }
-            if (result.chaptersUpdated > 0) {
-                add(applicationContext.getString(MR.strings.yata_delta_chapters, result.chaptersUpdated))
-            }
-            if (result.mergedAdded > 0) {
-                add(applicationContext.getString(MR.strings.yata_delta_merged, result.mergedAdded))
-            }
-            if (result.reposAdded > 0) {
-                add(applicationContext.getString(MR.strings.yata_delta_repos, result.reposAdded))
-            }
-        }
-        return if (deltas.isNotEmpty()) {
-            deltas.joinToString(", ")
-        } else {
-            applicationContext.getString(MR.strings.yata_library_up_to_date, result.totalLibraryManga)
-        }
-    }
-
-    private fun buildCombinedSummary(
-        shelfResult: SyncKoreaderShelf.Summary?,
-        shelfError: Exception?,
-        syncLibEnabled: Boolean,
-        libResult: SyncYatagarasuLibrary.Summary?,
-        libError: Exception?,
-    ): String {
-        val shelfPart = when {
-            shelfResult != null && !isShelfIdle(shelfResult) -> describeShelfCounts(shelfResult)
-            shelfError != null -> describeFailure(shelfError)
-            else -> null
-        }
-        val libPart = when {
-            !syncLibEnabled -> null
-            libResult != null -> describeLibrary(libResult)
-            libError != null -> describeFailure(libError)
-            else -> null
-        }
-        val parts = listOfNotNull(shelfPart, libPart)
-        return if (parts.isNotEmpty()) {
-            parts.joinToString(" · ")
-        } else {
-            applicationContext.getString(MR.strings.koreader_sync_nothing_to_do)
-        }
-    }
-
     companion object {
-        private fun isConfigured(): Boolean = Injekt.get<KoreaderApi>().isShelfConfigured
+        private fun isConfigured(): Boolean = Injekt.get<KoreaderApi>().isConfigured
 
         fun isRunning(context: Context): Boolean {
             val wm = context.workManager

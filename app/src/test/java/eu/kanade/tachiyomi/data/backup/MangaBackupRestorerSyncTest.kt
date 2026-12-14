@@ -20,8 +20,7 @@ import karasu.domain.chapter.interactor.GetChapter
 import karasu.domain.chapter.interactor.UpdateChapter
 import karasu.domain.manga.interactor.GetManga
 import karasu.domain.operations.OperationLog
-import karasu.domain.suwayomi.ServerPreferences
-import karasu.domain.suwayomi.interactor.InMemoryPreferenceStore
+import karasu.domain.sync.InMemoryPreferenceStore
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -33,7 +32,7 @@ class MangaBackupRestorerSyncTest {
 
     @Test
     fun `progress restored from a backup is not logged as something the user just did`() = runBlocking {
-        val log = OperationLog(ServerPreferences(InMemoryPreferenceStore()).apply { enabled().set(true) })
+        val log = OperationLog(InMemoryPreferenceStore(), { true })
         val repository = mockk<ChapterRepository>(relaxed = true)
         val getManga = mockk<GetManga>()
         val getChapter = mockk<GetChapter>()

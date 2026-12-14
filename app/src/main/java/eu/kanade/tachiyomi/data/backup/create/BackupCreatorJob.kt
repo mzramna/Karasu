@@ -29,13 +29,9 @@ import eu.kanade.tachiyomi.util.system.workManager
 import java.util.concurrent.TimeUnit
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import karasu.data.koreader.KoreaderApi
-import karasu.data.suwayomi.ServerBackupTransfer
-import karasu.data.suwayomi.ServerSyncApi
 import karasu.domain.backup.BackupPreferences
-import karasu.domain.koreader.KoreaderPreferences
+import karasu.domain.sync.SyncServers
 import karasu.domain.storage.StorageManager
-import karasu.domain.suwayomi.ServerPreferences
 import karasu.i18n.MR
 import karasu.util.lang.getString
 import kotlinx.coroutines.CancellationException
@@ -63,20 +59,7 @@ class BackupCreatorJob(private val context: Context, workerParams: WorkerParamet
             val location = BackupCreator(context).createBackup(uri, options, isAutoBackup)
             val createdFile = UniFile.fromUri(context, location.toUri())
             if (!isAutoBackup && createdFile != null) notifier.showBackupComplete(createdFile)
-            if (shouldUploadToServer(isAutoBackup)) uploadToServer(location.toUri(), isAutoBackup)
-            if (createdFile != null) {
-                val koreaderApi = Injekt.get<KoreaderApi>()
-                val koreaderPreferences = Injekt.get<KoreaderPreferences>()
-                if (koreaderApi.isConfigured && koreaderPreferences.autoUploadBackups().get()) {
-                    try {
-                        koreaderApi.uploadBackup(createdFile, createdFile.name ?: "karasu.tachibk")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(e) { "Failed to auto-upload backup to Yatagarasu" }
-                    }
-                }
-            }
+            if (createdFile != null) uploadToServers(createdFile, isAutoBackup)
             Result.success()
         } catch (e: CancellationException) {
             throw e
@@ -89,33 +72,29 @@ class BackupCreatorJob(private val context: Context, workerParams: WorkerParamet
         }
     }
 
-    /** Automatic backups follow the setting; a manual one follows the box ticked when it was created. */
-    private fun shouldUploadToServer(isAutoBackup: Boolean): Boolean {
-        if (!Injekt.get<ServerSyncApi>().isEnabled) return false
-        return if (isAutoBackup) {
-            Injekt.get<ServerPreferences>().uploadAutoBackups().get()
-        } else {
-            inputData.getBoolean(UPLOAD_TO_SERVER_KEY, false)
-        }
-    }
-
     /**
-     * The local backup is already safe by the time this runs, so a failed upload must never fail
-     * the job: it is reported for a manual backup (the person is waiting for it) and only logged
+     * Sends the backup to every server that keeps backups: automatic backups follow each server's setting, a manual
+     * one the box ticked when it was created. The local backup is already safe by the time this runs, so a failed
+     * upload never fails the job: it is reported for a manual backup (the person is waiting for it) and only logged
      * for an automatic one.
      */
-    private suspend fun uploadToServer(location: Uri, isAutoBackup: Boolean) {
-        try {
-            Injekt.get<ServerBackupTransfer>().upload(location)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.e(e) { "Unable to upload the backup to the Suwayomi server" }
-            if (!isAutoBackup) {
-                val reason = e.message ?: e::class.simpleName.orEmpty()
-                notifier.showBackupError(context.getString(MR.strings.suwayomi_backup_upload_failed, reason))
+    private suspend fun uploadToServers(file: UniFile, isAutoBackup: Boolean) {
+        val uploadManual = inputData.getBoolean(UPLOAD_TO_SERVER_KEY, false)
+        Injekt.get<SyncServers>().configured()
+            .filter { it.canUploadBackups && if (isAutoBackup) it.settings.autoUploadBackups().get() else uploadManual }
+            .forEach { server ->
+                try {
+                    server.uploadBackup(file, file.name ?: "karasu.tachibk")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.e(e) { "Unable to upload the backup to ${server.kind.displayName}" }
+                    if (!isAutoBackup) {
+                        val reason = e.message ?: e::class.simpleName.orEmpty()
+                        notifier.showBackupError(context.getString(MR.strings.suwayomi_backup_upload_failed, reason))
+                    }
+                }
             }
-        }
     }
 
     private fun getAutomaticBackupLocation(): Uri? {

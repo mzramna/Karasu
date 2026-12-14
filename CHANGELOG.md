@@ -11,16 +11,19 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 ## [Unreleased]
 
 ### Additions
-- Sync with a self-hosted Suwayomi server (Settings, "Suwayomi server"): categories, reading
-  progress, merged sources and chapters deleted on the server, matched by source and url. The server
-  is reached at a main address and, when that does not answer, at a fallback one (for example
+- Sync with a self-hosted official Suwayomi server (Settings, "Suwayomi server"), the same way as with Yatagarasu: library,
+  categories, reading progress, bookmarks, merged sources, trackers, notes, extension repositories and extensions, matched by
+  source and url. The server is reached at a main address and, when that does not answer, at a fallback one (for example
   Tailscale)
-- Chapters the Suwayomi server has already downloaded can be copied from it instead of the source
-- Backups can also be sent to the Suwayomi server when created, and restored from it
+- Chapters a sync server (Yatagarasu or Suwayomi) has can be copied from it instead of the source, and it can be asked to
+  download missing ones
+- Backups can be restored from either server; Yatagarasu also keeps uploaded backups
+- Removals found by a sync (works out of the library, out of a category) wait for confirmation, for both servers
 - Sumi theme (Washi in light mode): ink on paper with a shu-red seal accent and Shippori Mincho headings. It is the default theme on new installs; an existing theme choice is kept
 - TRAWL as a second Cloudflare solver (Settings → Advanced → TRAWL URL), asked through its FlareSolverr-compatible API after FlareSolverr when the WebView can't clear a challenge
 
 ### Changes
+- Yatagarasu and Suwayomi are two sync methods with one model: the same sync job, settings, status, removal confirmation and conflict rules (newer change wins; nothing read is lost when a side has no date). The Suwayomi sync needs only the official server, not a modified one
 - Dialogs under the Sumi theme sit on the raised ink surface, with Mincho titles; settings group headers use the theme's title face
 - New logo: the crow before the sun, on the launcher icon, the alternate icons and the themed (monochrome) icon
 - The logo on onboarding, About and the "more" menu follows the theme's colours

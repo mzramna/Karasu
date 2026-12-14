@@ -3,20 +3,20 @@ package eu.kanade.tachiyomi.ui.more
 import android.app.Activity
 import android.os.Bundle
 import androidx.appcompat.app.AlertDialog
-import eu.kanade.tachiyomi.data.suwayomi.ServerSyncJob
+import eu.kanade.tachiyomi.data.sync.ServerSyncJob
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
-import karasu.domain.suwayomi.RemovalConfirmation
-import karasu.domain.suwayomi.ServerPreferences
-import karasu.domain.suwayomi.interactor.InMemoryPreferenceStore
-import karasu.domain.suwayomi.interactor.SyncSuwayomiServer
-import karasu.domain.suwayomi.models.PlannedRemoval
-import karasu.domain.suwayomi.models.RemovalKind
-import karasu.domain.suwayomi.models.RemovalSide
+import karasu.domain.sync.InMemoryPreferenceStore
+import karasu.domain.sync.RemovalConfirmation
+import karasu.domain.sync.SyncServerKind
+import karasu.domain.sync.SyncState
+import karasu.domain.sync.models.PlannedRemoval
+import karasu.domain.sync.models.RemovalKind
+import karasu.domain.sync.models.RemovalSide
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,26 +42,24 @@ class DialogHostActivity : Activity() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SyncRemovalsDialogTest {
 
-    private val preferences = ServerPreferences(InMemoryPreferenceStore())
+    private val preferences = SyncState(InMemoryPreferenceStore(), "test")
     private val confirmation = RemovalConfirmation(preferences)
 
     private fun removal(kind: RemovalKind, side: RemovalSide, key: String, label: String) = PlannedRemoval(kind, side, key, label)
 
     private fun held() {
         confirmation.recordRun(
-            SyncSuwayomiServer.Summary(
-                heldRemovals = listOf(
-                    removal(RemovalKind.DOWNLOADED_CHAPTER, RemovalSide.THIS_DEVICE, "d1", "One Piece - Chapter 1100"),
-                    removal(RemovalKind.DOWNLOADED_CHAPTER, RemovalSide.THIS_DEVICE, "d2", "One Piece - Chapter 1101"),
-                    removal(RemovalKind.EXTENSION_REPO, RemovalSide.SERVER, "r1", "https://example.test/repo"),
-                ),
+            listOf(
+                removal(RemovalKind.LIBRARY_WORK, RemovalSide.THIS_DEVICE, "d1", "One Piece"),
+                removal(RemovalKind.LIBRARY_WORK, RemovalSide.THIS_DEVICE, "d2", "Berserk"),
+                removal(RemovalKind.CATEGORY_LINK, RemovalSide.SERVER, "r1", "Vagabond · Reading"),
             ),
         )
     }
 
     private fun open(): AlertDialog {
         val activity = Robolectric.buildActivity(DialogHostActivity::class.java).setup().get()
-        return SyncRemovalsDialog.show(activity, confirmation)!!
+        return SyncRemovalsDialog.show(activity, SyncServerKind.SUWAYOMI, confirmation)!!
     }
 
     @Test
@@ -75,8 +73,8 @@ class SyncRemovalsDialogTest {
         println("DIALOG TEXT >>>\n$text\n<<<")
         screenshot(dialog, "sync-removals-dialog")
         assertTrue(text, text.contains("3"))
-        assertTrue(text, text.contains("One Piece - Chapter 1100"))
-        assertTrue(text, text.contains("https://example.test/repo"))
+        assertTrue(text, text.contains("One Piece"))
+        assertTrue(text, text.contains("Vagabond · Reading"))
     }
 
     /** Draws the dialog's window into a PNG when ROBOLECTRIC_SCREENSHOTS names a directory (the native graphics mode renders it). */
@@ -104,7 +102,7 @@ class SyncRemovalsDialogTest {
 
         val text = dialog.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString()
         assertTrue(text, text.contains("Nada foi removido ainda"))
-        assertTrue(text, text.contains("Capítulos baixados (2)"))
+        assertTrue(text, text.contains("Obras fora da biblioteca (2)"))
         assertEquals("Remover e sincronizar", dialog.getButton(AlertDialog.BUTTON_POSITIVE).text.toString())
         assertEquals("Agora não", dialog.getButton(AlertDialog.BUTTON_NEGATIVE).text.toString())
         screenshot(dialog, "sync-removals-dialog-pt-br")
@@ -115,14 +113,14 @@ class SyncRemovalsDialogTest {
         held()
         mockkObject(ServerSyncJob.Companion)
         try {
-            every { ServerSyncJob.startNow(any(), any()) } just Runs
+            every { ServerSyncJob.startNow(any(), any<SyncServerKind>()) } just Runs
             val dialog = open()
 
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             shadowOf(android.os.Looper.getMainLooper()).idle() // a dialog button reports its click through the main looper
 
             assertEquals(setOf("d1", "d2", "r1"), confirmation.approvedForNextRun())
-            verify(exactly = 1) { ServerSyncJob.startNow(any(), any()) }
+            verify(exactly = 1) { ServerSyncJob.startNow(any(), SyncServerKind.SUWAYOMI) }
         } finally {
             unmockkObject(ServerSyncJob.Companion)
         }
@@ -133,7 +131,7 @@ class SyncRemovalsDialogTest {
         held()
         mockkObject(ServerSyncJob.Companion)
         try {
-            every { ServerSyncJob.startNow(any(), any()) } just Runs
+            every { ServerSyncJob.startNow(any(), any<SyncServerKind>()) } just Runs
             val dialog = open()
 
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
@@ -141,7 +139,7 @@ class SyncRemovalsDialogTest {
 
             assertEquals(emptySet<String>(), confirmation.approvedForNextRun())
             assertFalse(confirmation.needsAnswer())
-            verify(exactly = 0) { ServerSyncJob.startNow(any(), any()) }
+            verify(exactly = 0) { ServerSyncJob.startNow(any(), any<SyncServerKind>()) }
         } finally {
             unmockkObject(ServerSyncJob.Companion)
         }
@@ -151,7 +149,7 @@ class SyncRemovalsDialogTest {
     fun `nothing is shown when nothing is pending`() {
         val activity = Robolectric.buildActivity(DialogHostActivity::class.java).setup().get()
 
-        assertEquals(null, SyncRemovalsDialog.show(activity, confirmation))
+        assertEquals(null, SyncRemovalsDialog.show(activity, SyncServerKind.SUWAYOMI, confirmation))
         assertNotNull(activity)
     }
 }

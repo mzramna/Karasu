@@ -4,9 +4,8 @@ import android.content.Context
 import android.text.format.DateUtils
 import android.view.View
 import androidx.preference.PreferenceScreen
-import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.koreader.KoreaderSyncJob
-import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.data.sync.ServerSyncJob
 import eu.kanade.tachiyomi.ui.setting.SettingsLegacyController
 import eu.kanade.tachiyomi.ui.setting.bindTo
 import eu.kanade.tachiyomi.ui.setting.editTextPreference
@@ -22,13 +21,11 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import karasu.data.koreader.KoreaderApi
-import karasu.data.suwayomi.ServerSyncApi
 import karasu.domain.koreader.KoreaderPreferences
+import karasu.domain.sync.SyncServerKind
+import karasu.domain.sync.SyncServers
 import karasu.i18n.MR
 import karasu.util.lang.getString
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -41,9 +38,8 @@ class SettingsKoreaderController : SettingsLegacyController() {
 
     private val koreaderPreferences: KoreaderPreferences by injectLazy()
     private val koreaderApi: KoreaderApi by injectLazy()
-    private val server: ServerSyncApi by injectLazy()
+    private val servers: SyncServers by injectLazy()
     private val storageManager: karasu.domain.storage.StorageManager by injectLazy()
-    private val extensionManager: ExtensionManager by injectLazy()
 
     /**
      * Leaving this screen syncs.
@@ -55,41 +51,19 @@ class SettingsKoreaderController : SettingsLegacyController() {
      */
     override fun onDestroyView(view: View) {
         super.onDestroyView(view)
-        KoreaderSyncJob.startIfAutomatic(applicationContext ?: return)
+        val context = applicationContext ?: return
+        KoreaderSyncJob.startIfAutomatic(context)
+        ServerSyncJob.startIfAutomatic(context)
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) = screen.apply {
         titleRes = MR.strings.koreader
-
-        // Declared first so the Suwayomi switch can show and hide it; assigned where it is built, below it.
-        lateinit var companionCategory: androidx.preference.PreferenceCategory
+        val server = servers.get(SyncServerKind.YATAGARASU)
 
         preferenceCategory {
             titleRes = MR.strings.yata_connection_section
 
-            // The container's own address and key are not used on the Suwayomi server, so they are not offered.
-            val containerPreferences = mutableListOf<androidx.preference.Preference>()
-
-            switchPreference {
-                bindTo(koreaderPreferences.useSuwayomi())
-                titleRes = MR.strings.koreader_use_suwayomi
-                summaryRes = MR.strings.koreader_use_suwayomi_summary
-                onChange {
-                    val on = it as Boolean
-                    containerPreferences.forEach { preference -> preference.isVisible = !on }
-                    companionCategory.isVisible = !on
-                    // The new value is not saved yet, so the job is told whether the shelf will be configured.
-                    val configured = if (on) {
-                        server.isConfigured
-                    } else {
-                        koreaderPreferences.serverUrl().get().isNotBlank() ||
-                            koreaderPreferences.fallbackServerUrl().get().isNotBlank()
-                    }
-                    KoreaderSyncJob.setupTask(context.applicationContext, prefConfigured = configured)
-                    true
-                }
-            }
-            containerPreferences += editTextPreference(activity) {
+            editTextPreference(activity) {
                 bindTo(koreaderPreferences.serverUrl())
                 titleRes = MR.strings.koreader_server_url
                 summary = koreaderPreferences.serverUrl().get()
@@ -104,10 +78,12 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     // so it is re-registered whenever one of them changes rather than only at startup.
                     val configured = newUrl.isNotBlank() || koreaderPreferences.fallbackServerUrl().get().isNotBlank()
                     KoreaderSyncJob.setupTask(context.applicationContext, prefConfigured = configured)
+                    koreaderPreferences.serverUrl().set(newUrl)
+                    ServerSyncJob.setupTask(context.applicationContext, SyncServerKind.YATAGARASU)
                     true
                 }
             }
-            containerPreferences += editTextPreference(activity) {
+            editTextPreference(activity) {
                 bindTo(koreaderPreferences.fallbackServerUrl())
                 titleRes = MR.strings.koreader_fallback_url
                 summary = koreaderPreferences.fallbackServerUrl().get()
@@ -120,10 +96,12 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     }
                     val configured = newUrl.isNotBlank() || koreaderPreferences.serverUrl().get().isNotBlank()
                     KoreaderSyncJob.setupTask(context.applicationContext, prefConfigured = configured)
+                    koreaderPreferences.fallbackServerUrl().set(newUrl)
+                    ServerSyncJob.setupTask(context.applicationContext, SyncServerKind.YATAGARASU)
                     true
                 }
             }
-            containerPreferences += editTextPreference(activity) {
+            editTextPreference(activity) {
                 bindTo(koreaderPreferences.apiKey())
                 titleRes = MR.strings.koreader_api_key
                 summaryRes = MR.strings.koreader_api_key_summary
@@ -132,35 +110,27 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     true
                 }
             }
-            containerPreferences.forEach { it.isVisible = !koreaderPreferences.useSuwayomi().get() }
-            preference {
-                titleRes = MR.strings.koreader_test_connection
-                onClick { testConnection() }
-            }
+            testConnectionPreference(this@SettingsKoreaderController, server) { koreaderApi.isConfigured }
         }
 
-        companionCategory = preferenceCategory {
+        preferenceCategory {
             titleRes = MR.strings.yata_companion_section
 
             switchPreference {
                 bindTo(koreaderPreferences.syncLibrary())
                 titleRes = MR.strings.yata_sync_library
                 summaryRes = MR.strings.yata_sync_library_summary
+                onChange {
+                    // Written before the job is set up: setupTask reads the switch, which the framework stores only after this returns.
+                    koreaderPreferences.syncLibrary().set(it as Boolean)
+                    ServerSyncJob.setupTask(context.applicationContext, SyncServerKind.YATAGARASU)
+                    true
+                }
             }
             switchPreference {
                 bindTo(koreaderPreferences.syncTrackerTokens())
                 titleRes = MR.strings.yata_sync_tracker_tokens
                 summaryRes = MR.strings.yata_sync_tracker_tokens_summary
-            }
-            switchPreference {
-                bindTo(koreaderPreferences.preferServerDownloads())
-                titleRes = MR.strings.yata_prefer_server_downloads
-                summaryRes = MR.strings.yata_prefer_server_downloads_summary
-            }
-            switchPreference {
-                bindTo(koreaderPreferences.acquireViaServer())
-                titleRes = MR.strings.yata_acquire_via_server
-                summaryRes = MR.strings.yata_acquire_via_server_summary
             }
             switchPreference {
                 bindTo(koreaderPreferences.autoUploadBackups())
@@ -172,28 +142,11 @@ class SettingsKoreaderController : SettingsLegacyController() {
                 summaryRes = MR.strings.yata_backup_upload_summary
                 onClick { uploadLatestBackup() }
             }
-            preference {
-                titleRes = MR.strings.yata_missing_extensions_title
-                fun update(missing: Set<String>) {
-                    isVisible = missing.isNotEmpty()
-                    if (missing.isNotEmpty()) {
-                        val sorted = missing.sorted()
-                        summary = context.getString(
-                            MR.strings.yata_missing_extensions_info,
-                            sorted.size,
-                            sorted.joinToString(", "),
-                        )
-                    }
-                }
-                update(koreaderPreferences.missingExtensions().get())
-                koreaderPreferences.missingExtensions().changes()
-                    .onEach { update(it) }
-                    .launchIn(viewScope)
-                onClick { installMissingExtensions() }
-            }
             infoPreference(MR.strings.yata_translation_hint)
         }
-        companionCategory.isVisible = !koreaderPreferences.useSuwayomi().get()
+
+        // The library sync is the same on every server; the interval and Wi-Fi settings it shows are shared with the shelf.
+        librarySyncPreferences(this@SettingsKoreaderController, server) { KoreaderSyncJob.setupTask(it) }
 
         preferenceCategory {
             titleRes = MR.strings.koreader_what_to_send
@@ -280,30 +233,6 @@ class SettingsKoreaderController : SettingsLegacyController() {
         preferenceCategory {
             titleRes = MR.strings.koreader_sync_section
 
-            intListPreference(activity) {
-                bindTo(koreaderPreferences.syncInterval())
-                titleRes = MR.strings.koreader_sync_interval
-                entriesRes = arrayOf(
-                    MR.strings.manual,
-                    MR.strings.every_6_hours,
-                    MR.strings.every_12_hours,
-                    MR.strings.daily,
-                    MR.strings.weekly,
-                )
-                entryValues = listOf(0, 6, 12, 24, 168)
-                onChange {
-                    KoreaderSyncJob.setupTask(context.applicationContext, it as Int)
-                    true
-                }
-            }
-            switchPreference {
-                bindTo(koreaderPreferences.onlyOverWifi())
-                titleRes = MR.strings.koreader_only_over_wifi
-                onChange {
-                    KoreaderSyncJob.setupTask(context.applicationContext, prefOnlyOverWifi = it as Boolean)
-                    true
-                }
-            }
             preference {
                 titleRes = MR.strings.koreader_sync_now
                 var isRunning = false
@@ -343,7 +272,7 @@ class SettingsKoreaderController : SettingsLegacyController() {
                     .launchIn(viewScope)
 
                 onClick {
-                    if (!koreaderApi.isShelfConfigured) {
+                    if (!koreaderApi.isConfigured) {
                         context.toast(MR.strings.koreader_set_url_first)
                         return@onClick
                     }
@@ -377,44 +306,6 @@ class SettingsKoreaderController : SettingsLegacyController() {
         )
     }
 
-    private fun testConnection() {
-        val appCtx = applicationContext ?: return
-        if (!koreaderApi.isShelfConfigured) {
-            activity?.toast(MR.strings.koreader_set_url_first)
-            return
-        }
-        viewScope.launchIO {
-            val message = try {
-                val res = koreaderApi.checkHealth()
-                val route = if (res.isFallback) "Fallback" else "LAN"
-                val extras = buildList {
-                    if (res.health.suwayomi.configured) {
-                        add(if (res.health.suwayomi.reachable) "Suwayomi ${res.health.suwayomi.version}".trim() else "Suwayomi offline")
-                    }
-                    if (res.health.translate.configured) {
-                        add("Translate (${res.health.translate.provider})")
-                    }
-                    if (res.health.imageTranslator.isActive) {
-                        val mode = res.health.imageTranslator.mode.takeIf {
-                            it.isNotBlank() && !it.equals("off", ignoreCase = true)
-                        }
-                        add(if (mode != null) "Visual Translate ($mode)" else "Visual Translate")
-                    }
-                }
-                val suffix = if (extras.isNotEmpty()) " · ${extras.joinToString(" · ")}" else ""
-                "${MR.strings.koreader_connection_ok.getString(appCtx)} (v${res.health.version} · $route · ${res.latencyMs}ms$suffix)"
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                appCtx.getString(
-                    MR.strings.koreader_connection_failed,
-                    e.message ?: e::class.simpleName.orEmpty(),
-                )
-            }
-            withUIContext { activity?.toast(message) }
-        }
-    }
-
     private fun uploadLatestBackup() {
         val appCtx = applicationContext ?: return
         if (!koreaderApi.isConfigured) {
@@ -446,33 +337,5 @@ class SettingsKoreaderController : SettingsLegacyController() {
         }
     }
 
-    private fun installMissingExtensions() {
-        val appCtx = applicationContext ?: return
-        val missingPkgs = koreaderPreferences.missingExtensionPkgs().get()
-        val installedPkgs = extensionManager.installedExtensionsFlow.value
-            .map { it.pkgName }
-            .toSet()
-        val matches = extensionManager.availableExtensionsFlow.value
-            .filter { it.pkgName in missingPkgs && it.pkgName !in installedPkgs }
-        if (matches.isEmpty()) {
-            activity?.toast(MR.strings.yata_missing_extensions_none_available)
-            return
-        }
-        val installScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        installScope.launch {
-            matches.forEach { ext ->
-                try {
-                    extensionManager.installExtension(
-                        ExtensionManager.ExtensionInfo(ext),
-                        installScope,
-                    )
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Failed to queue install for missing extension ${ext.pkgName}" }
-                }
-            }
-        }
-        activity?.toast(appCtx.getString(MR.strings.yata_missing_extensions_installing, matches.size))
-    }
+
 }

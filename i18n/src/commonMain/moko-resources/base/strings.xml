@@ -949,8 +949,6 @@
          still koreader_* on purpose — renaming them would reset every translation for no gain. -->
     <string name="koreader">Yatagarasu</string>
     <string name="koreader_summary">Sync library, CBZ downloads, translation &amp; KOReader via Yatagarasu</string>
-    <string name="koreader_use_suwayomi">Use the Suwayomi server</string>
-    <string name="koreader_use_suwayomi_summary">Keep the shelf on the server set up in Suwayomi sync: its address, login and fallback address are used. The shelf address and key below are ignored. Use only one device per shelf</string>
     <string name="yata_connection_section">Connection</string>
     <string name="koreader_server_url">Yatagarasu address (LAN)</string>
     <string name="koreader_server_url_hint">http://192.168.1.10:3080</string>
@@ -958,8 +956,6 @@
     <string name="koreader_fallback_url_hint">Used automatically when away from home</string>
     <string name="koreader_api_key">API key</string>
     <string name="koreader_api_key_summary">Leave blank if the server has no key set</string>
-    <string name="koreader_test_connection">Test connection</string>
-    <string name="koreader_connection_ok">Yatagarasu reached</string>
     <string name="koreader_connection_failed">Could not reach Yatagarasu: %1$s</string>
     <string name="koreader_set_url_first">Enter the Yatagarasu address first</string>
     <string name="yata_companion_section">Companion sync &amp; downloads</string>
@@ -1046,9 +1042,13 @@
     <string name="yata_delta_chapters">%1$d ch.</string>
     <string name="yata_delta_merged">+%1$d merged</string>
     <string name="yata_delta_repos">+%1$d repos</string>
+    <string name="sync_delta_category_links">%1$d category changes</string>
+    <string name="sync_push_library_removals">Send library removals</string>
+    <string name="sync_push_library_removals_summary">A work you take out of the library here is taken out of the server\'s library too. Off: it stays on the server and the sync does not bring it back here</string>
+    <string name="sync_apply_library_removals">Apply library removals from the server</string>
+    <string name="sync_apply_library_removals_summary">A work taken out of the server\'s library (by another device or the server itself) is taken out of this one too</string>
+    <string name="sync_removals_section">Removals</string>
     <string name="koreader_sync_section">Sync</string>
-    <string name="koreader_sync_interval">Sync automatically</string>
-    <string name="koreader_only_over_wifi">Only sync over Wi-Fi</string>
 
     <!-- Suwayomi server sync -->
     <string name="suwayomi">Suwayomi server</string>
@@ -1074,33 +1074,9 @@
     <string name="suwayomi_status_latency">Latency: %1$d ms</string>
     <string name="suwayomi_status_origin">Address used: %1$s</string>
     <string name="suwayomi_status_version">Server version: %1$s</string>
-    <string name="suwayomi_status_database">Database: %1$s</string>
-    <string name="suwayomi_status_storage">Storage: %1$s, %2$s free of %3$s</string>
-    <string name="suwayomi_status_storage_unknown">Storage: %1$s</string>
     <string name="suwayomi_origin_primary">main address (LAN)</string>
     <string name="suwayomi_origin_secondary">fallback address</string>
-    <string name="suwayomi_storage_local">local disk</string>
-    <string name="suwayomi_storage_nfs">NFS</string>
-    <string name="suwayomi_what_to_sync">What to sync</string>
-    <string name="suwayomi_sync_categories">Categories</string>
-    <string name="suwayomi_sync_categories_summary">Same categories and the same manga in them, on both sides</string>
-    <string name="suwayomi_sync_progress">Reading progress</string>
-    <string name="suwayomi_sync_progress_summary">Read and unread chapters, and the page you stopped on. The page only moves forward.</string>
-    <string name="suwayomi_sync_merged">Merged sources</string>
-    <string name="suwayomi_sync_merged_summary">Extra sources of a manga and their order</string>
-    <string name="suwayomi_sync_history">History</string>
-    <string name="suwayomi_sync_history_summary">When each chapter was read, and removing a chapter from the history, on both sides</string>
-    <string name="suwayomi_apply_deletions">Apply deletions made on the server</string>
-    <string name="suwayomi_apply_deletions_summary">Chapters deleted on the server, or shared by another device, are also removed from this device\'s downloads, and extension repositories removed on the server are removed here</string>
-    <string name="suwayomi_push_local_deletions">Share deletions made on this device</string>
-    <string name="suwayomi_push_local_deletions_summary">Downloaded chapters and extension repositories you remove here are also removed from the other devices that apply the server\'s deletions, and the repositories from the server too. The server\'s own copy of a chapter is kept</string>
     <string name="suwayomi_downloads">Downloads</string>
-    <string name="suwayomi_prefer_server_download">Prefer downloading from the server</string>
-    <string name="suwayomi_prefer_server_download_summary">If the server already has a chapter, copy it from there instead of the source. Falls back to the source otherwise. Always on when the server is set to download for everyone.</string>
-    <string name="suwayomi_backups">Backups</string>
-    <string name="suwayomi_upload_auto_backups">Send automatic backups to the server</string>
-    <string name="suwayomi_upload_manual_backups">Offer to send manual backups</string>
-    <string name="suwayomi_upload_manual_backups_summary">Ticks "also send to the server" by default when creating a backup</string>
     <string name="suwayomi_sync_section">Sync</string>
     <string name="suwayomi_sync_interval">Sync automatically</string>
     <string name="suwayomi_only_over_wifi">Only sync over Wi-Fi</string>
@@ -1110,10 +1086,6 @@
     <string name="suwayomi_sync_started">Syncing with the server</string>
     <string name="suwayomi_never_synced">Never synced</string>
     <string name="suwayomi_last_sync">%1$s · %2$s</string>
-    <string name="suwayomi_sync_counts">%1$d chapters, %2$d categories, %3$d merges, %4$d deleted</string>
-    <string name="suwayomi_sync_nothing_to_do">nothing to do</string>
-    <string name="suwayomi_sync_failed_summary">failed: %1$s</string>
-    <string name="suwayomi_sync_partial">with errors: %1$s</string>
     <string name="suwayomi_confirm_removals">Confirm removals</string>
     <string name="suwayomi_confirm_removals_summary">Ask before a sync removes anything, here or on the server: downloaded chapters, works in the library, extension repositories, merged sources, history entries or category links</string>
     <string name="suwayomi_removals_title">Confirm removals</string>
@@ -1127,24 +1099,11 @@
     <string name="suwayomi_removals_notification_title">Sync waiting for your confirmation</string>
     <string name="suwayomi_removals_notification_text">%1$d removals need your approval</string>
     <string name="suwayomi_sync_removals_held">%1$d removals waiting for confirmation</string>
-    <string name="suwayomi_removal_kind_downloaded">Downloaded chapters (%1$d)</string>
     <string name="suwayomi_removal_kind_library">Works out of the library (%1$d)</string>
-    <string name="suwayomi_removal_kind_repo">Extension repositories (%1$d)</string>
-    <string name="suwayomi_removal_kind_merged">Merged sources (%1$d)</string>
-    <string name="suwayomi_removal_kind_history">History entries (%1$d)</string>
     <string name="suwayomi_removal_kind_category">Works out of categories (%1$d)</string>
     <string name="suwayomi_backup_also_upload">Also send a copy to the Suwayomi server</string>
     <string name="suwayomi_backup_uploaded">Backup sent to the Suwayomi server</string>
     <string name="suwayomi_backup_upload_failed">Could not send the backup to the server: %1$s</string>
-    <string name="suwayomi_restore_from_server">From the Suwayomi server</string>
-    <string name="suwayomi_restore_from_server_summary">Pick one of the backups stored on the server</string>
-    <string name="suwayomi_restore_choose_title">Backups on the server</string>
-    <string name="suwayomi_restore_loading">Asking the server for its backups…</string>
-    <string name="suwayomi_restore_none">The server has no backups</string>
-    <string name="suwayomi_restore_failed">Could not get the backup: %1$s</string>
-    <string name="suwayomi_restore_downloading">Downloading the backup from the server…</string>
-    <string name="suwayomi_backup_item">%1$s · %2$s</string>
-    <string name="suwayomi_backup_item_device">%1$s · %2$s · %3$s</string>
 
     <!-- Category rules -->
     <string name="category_add_rule">Add a rule to this category</string>

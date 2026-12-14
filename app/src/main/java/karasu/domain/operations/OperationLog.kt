@@ -1,7 +1,8 @@
 package karasu.domain.operations
 
 import karasu.domain.extension.repo.normalizeRepoUrl
-import karasu.domain.suwayomi.ServerPreferences
+import eu.kanade.tachiyomi.core.preference.Preference
+import eu.kanade.tachiyomi.core.preference.PreferenceStore
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -70,10 +71,13 @@ class SyncOrigin : AbstractCoroutineContextElement(Key) {
 
 /**
  * This device's log of operations. The interactors that write the data the sync cares about call [record];
- * the sync reads [pending], publishes it, and consults [latest] when both sides changed the same thing.
+ * the sync reads [latest] to date what changed here, which is the `updatedAt` the payload carries to the server:
+ * when both sides changed the same thing, the newer change wins.
  */
 class OperationLog(
-    private val preferences: ServerPreferences,
+    private val store: PreferenceStore,
+    /** Whether any sync server is in use: nothing reads the log otherwise. */
+    private val isActive: () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val serializer = ListSerializer(LocalOp.serializer())
@@ -96,7 +100,7 @@ class OperationLog(
     suspend fun recordAll(drafts: List<LocalOp>) {
         if (drafts.isEmpty() || currentCoroutineContext()[SyncOrigin] != null) return
         // Nothing reads the log while the sync is off, and this is called for every page turned.
-        if (!preferences.enabled().get()) return
+        if (!isActive()) return
         val now = clock()
         val ops = drafts.map { it.copy(id = UUID.randomUUID().toString(), ts = now) }
         synchronized(lock) {
@@ -105,31 +109,7 @@ class OperationLog(
         }
     }
 
-    /** Keeps what the sync wrote on the server until it is published. [SyncOrigin] does not apply here. */
-    fun recordFromSync(drafts: List<LocalOp>) {
-        if (drafts.isEmpty()) return
-        val ops = drafts.map { it.copy(id = UUID.randomUUID().toString(), fromSync = true) }
-        synchronized(lock) {
-            val targets = ops.mapTo(mutableSetOf()) { it.target }
-            // the user's own operation stays: it is what settles a conflict
-            save(load().filterNot { it.fromSync && it.target in targets } + ops)
-        }
-    }
-
     fun all(): List<LocalOp> = synchronized(lock) { load() }
-
-    fun pending(): List<LocalOp> = all().filterNot { it.published }.sortedBy { it.ts }
-
-    fun markPublished(ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        synchronized(lock) { save(load().map { if (it.id in ids) it.copy(published = true) else it }) }
-    }
-
-    /** Forgets operations the server confirmed (HTTP 200 on publish): from then on the server's log is their record. */
-    fun remove(ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        synchronized(lock) { save(load().filterNot { it.id in ids }) }
-    }
 
     /** The most recent operation this device recorded on the thing, or null. A repository counts under any spelling of its address. */
     fun lastOp(entity: String, name: String): LocalOp? = all().filter { op ->
@@ -157,11 +137,13 @@ class OperationLog(
     /** Old entries only help to settle a conflict, and a conflict cannot reach back past the last sync. */
     fun prune(olderThanMillis: Long = RETENTION_MS) {
         val limit = clock() - olderThanMillis
-        synchronized(lock) { save(load().filter { !it.published || it.ts >= limit }) }
+        synchronized(lock) { save(load().filter { it.ts >= limit }) }
     }
 
+    private fun log() = store.getString(Preference.appStateKey("sync_operation_log"), "")
+
     private fun load(): List<LocalOp> {
-        val raw = preferences.operationLog().get()
+        val raw = log().get()
         if (raw.isBlank()) return emptyList()
         return try {
             json.decodeFromString(serializer, raw)
@@ -176,7 +158,7 @@ class OperationLog(
         var userExcess = ops.count { !it.fromSync } - MAX_ENTRIES
         var syncExcess = ops.count { it.fromSync } - MAX_SYNC_ENTRIES
         val kept = ops.filter { if (it.fromSync) syncExcess-- <= 0 else userExcess-- <= 0 }
-        preferences.operationLog().set(json.encodeToString(serializer, kept))
+        log().set(json.encodeToString(serializer, kept))
     }
 
     private companion object {

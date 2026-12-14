@@ -4,18 +4,16 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.parseAs
-import karasu.data.suwayomi.ServerOrigin
-import karasu.data.suwayomi.ServerSyncApi
 import karasu.domain.koreader.KoreaderPreferences
 import karasu.domain.koreader.models.KoreaderShelf
 import karasu.domain.koreader.models.KoreaderShelfEntry
 import karasu.domain.koreader.models.KoreaderUpload
-import karasu.domain.koreader.models.RemoteBackupInfo
+import karasu.domain.sync.models.RemoteBackupInfo
 import karasu.domain.koreader.models.RemoteBackupListResponse
 import karasu.domain.koreader.models.RemoteSeriesNotes
 import karasu.domain.koreader.models.RemoteTranslateRequest
 import karasu.domain.koreader.models.RemoteTranslateResponse
-import karasu.domain.koreader.models.SyncPayload
+import karasu.domain.sync.models.SyncPayload
 import karasu.domain.koreader.models.YatagarasuHealth
 import karasu.translation.model.PageTranslation
 import kotlinx.coroutines.CancellationException
@@ -48,7 +46,6 @@ import java.util.concurrent.TimeUnit
 class KoreaderApi(
     private val preferences: KoreaderPreferences,
     private val network: NetworkHelper,
-    private val server: ServerSyncApi,
 ) {
 
     private val json = Json {
@@ -75,20 +72,9 @@ class KoreaderApi(
             .build()
     }
 
-    /** Whether the shelf lives on the Suwayomi server (its address, login and fallback) rather than in a container. */
-    val usesSuwayomi: Boolean get() = preferences.useSuwayomi().get()
-
-    /**
-     * Whether the Yatagarasu companion (library sync and the other v2 routes) can be called. Never in Suwayomi
-     * mode: that server only has the shelf.
-     */
     val isConfigured: Boolean
-        get() = !usesSuwayomi &&
-            (preferences.serverUrl().get().isNotBlank() || preferences.fallbackServerUrl().get().isNotBlank())
-
-    /** What "feature off" looks like for the shelf: no address entered, for whichever of the two places it is in. */
-    val isShelfConfigured: Boolean
-        get() = if (usesSuwayomi) server.isConfigured else isConfigured
+        get() = preferences.serverUrl().get().isNotBlank() ||
+            preferences.fallbackServerUrl().get().isNotBlank()
 
     fun invalidateOriginCache() {
         cachedOrigin = null
@@ -200,17 +186,6 @@ class KoreaderApi(
 
     /** Round-trips the server so settings can show version, latency, active origin and modules. */
     suspend fun checkHealth(): HealthResult {
-        if (usesSuwayomi) {
-            val result = server.health()
-            val version = result.health.serverVersion
-            return HealthResult(
-                health = YatagarasuHealth(name = "suwayomi", version = version.removePrefix("v")),
-                rawBody = "Suwayomi $version (${result.health.database.type})".take(HEALTH_SNIPPET),
-                origin = result.baseUrl,
-                isFallback = result.origin == ServerOrigin.SECONDARY,
-                latencyMs = result.latencyMs,
-            )
-        }
         val start = System.currentTimeMillis()
         val base = resolveBase(forceProbe = true)
         val reqHeaders = headers()
@@ -237,7 +212,6 @@ class KoreaderApi(
     // ---- v1 KOReader Shelf ----
 
     suspend fun shelf(): List<KoreaderShelfEntry> {
-        if (usesSuwayomi) return server.shelf()
         val targetUrl = url("api/shelf")
         val reqHeaders = headers()
         executeWithWakeRetry(
@@ -249,10 +223,6 @@ class KoreaderApi(
     }
 
     suspend fun upload(meta: KoreaderUpload, cbz: UniFile) {
-        if (usesSuwayomi) {
-            server.shelfUpload(json.encodeToString(meta), cbz.name ?: "${meta.chapterId}.cbz", cbz.length()) { cbz.openInputStream() }
-            return
-        }
         val targetUrl = url("api/shelf")
         val reqHeaders = headers()
         val metadataJson = json.encodeToString(meta)
@@ -271,10 +241,6 @@ class KoreaderApi(
     }
 
     suspend fun delete(chapterId: Long) {
-        if (usesSuwayomi) {
-            server.shelfDelete(chapterId)
-            return
-        }
         val targetUrl = url("api/shelf/$chapterId")
         val reqHeaders = headers()
         executeWithWakeRetry(

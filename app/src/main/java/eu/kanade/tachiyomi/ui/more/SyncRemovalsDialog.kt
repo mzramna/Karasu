@@ -2,13 +2,14 @@ package eu.kanade.tachiyomi.ui.more
 
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
-import eu.kanade.tachiyomi.data.suwayomi.ServerSyncJob
+import eu.kanade.tachiyomi.data.sync.ServerSyncJob
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
-import karasu.domain.suwayomi.RemovalConfirmation
-import karasu.domain.suwayomi.models.PlannedRemoval
-import karasu.domain.suwayomi.models.RemovalKind
-import karasu.domain.suwayomi.models.RemovalSide
-import karasu.domain.suwayomi.models.groupRemovals
+import karasu.domain.sync.RemovalConfirmation
+import karasu.domain.sync.SyncServerKind
+import karasu.domain.sync.models.PlannedRemoval
+import karasu.domain.sync.models.RemovalKind
+import karasu.domain.sync.models.RemovalSide
+import karasu.domain.sync.models.groupRemovals
 import karasu.i18n.MR
 import karasu.util.lang.getString
 
@@ -19,15 +20,15 @@ import karasu.util.lang.getString
  */
 object SyncRemovalsDialog {
 
-    fun show(activity: Activity, confirmation: RemovalConfirmation): AlertDialog? {
+    fun show(activity: Activity, kind: SyncServerKind, confirmation: RemovalConfirmation): AlertDialog? {
         val pending = confirmation.pending()
         if (pending.isEmpty()) return null
         return activity.materialAlertDialog()
-            .setTitle(activity.getString(MR.strings.suwayomi_removals_title))
+            .setTitle(activity.getString(MR.strings.suwayomi_removals_title) + " · " + kind.displayName)
             .setMessage(message(activity, pending))
             .setPositiveButton(activity.getString(MR.strings.suwayomi_removals_confirm)) { _, _ ->
                 confirmation.approve()
-                ServerSyncJob.startNow(activity.applicationContext)
+                ServerSyncJob.startNow(activity.applicationContext, kind)
             }
             .setNegativeButton(activity.getString(MR.strings.suwayomi_removals_decline)) { _, _ -> confirmation.decline() }
             .setOnCancelListener { confirmation.decline() }
@@ -58,11 +59,7 @@ object SyncRemovalsDialog {
     }.trimEnd()
 
     private fun kindName(kind: RemovalKind) = when (kind) {
-        RemovalKind.DOWNLOADED_CHAPTER -> MR.strings.suwayomi_removal_kind_downloaded
         RemovalKind.LIBRARY_WORK -> MR.strings.suwayomi_removal_kind_library
-        RemovalKind.EXTENSION_REPO -> MR.strings.suwayomi_removal_kind_repo
-        RemovalKind.MERGED_SOURCE -> MR.strings.suwayomi_removal_kind_merged
-        RemovalKind.HISTORY_ENTRY -> MR.strings.suwayomi_removal_kind_history
         RemovalKind.CATEGORY_LINK -> MR.strings.suwayomi_removal_kind_category
     }
 }

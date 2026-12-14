@@ -1439,7 +1439,7 @@ class MangaDetailsPresenter(
     fun hasTrackers(): Boolean = loggedServices.isNotEmpty()
 
     /** Only worth offering once there is a server to send to, the same test the sync job uses. */
-    fun hasShelf(): Boolean = koreaderApi.isShelfConfigured
+    fun hasShelf(): Boolean = koreaderApi.isConfigured
 
     fun isOnShelf(): Boolean = manga.id?.toString() in koreaderPreferences.shelfManga().get()
 

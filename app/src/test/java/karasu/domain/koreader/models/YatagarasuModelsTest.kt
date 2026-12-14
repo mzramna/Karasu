@@ -1,5 +1,6 @@
 package karasu.domain.koreader.models
 
+import karasu.domain.sync.models.SyncManga
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

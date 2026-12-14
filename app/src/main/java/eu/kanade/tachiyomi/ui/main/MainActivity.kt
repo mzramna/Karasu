@@ -159,8 +159,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import karasu.domain.suwayomi.RemovalConfirmation
-import karasu.domain.suwayomi.ServerPreferences
+import karasu.domain.sync.RemovalConfirmation
+import karasu.domain.sync.SyncServers
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -287,13 +287,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
      * screen: right after a manual sync, or when the app is opened from the notification.
      */
     private fun askAboutSyncRemovals() {
-        val serverPreferences = Injekt.get<ServerPreferences>()
-        val confirmation = RemovalConfirmation(serverPreferences)
-        lifecycleScope.launchUI {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                serverPreferences.pendingRemovals().changes().collect {
-                    if (syncRemovalsDialog?.isShowing == true || !confirmation.needsAnswer()) return@collect
-                    syncRemovalsDialog = SyncRemovalsDialog.show(this@MainActivity, confirmation)
+        for (server in Injekt.get<SyncServers>().all()) {
+            val state = server.settings.state
+            val confirmation = RemovalConfirmation(state)
+            lifecycleScope.launchUI {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    state.pendingRemovals().changes().collect {
+                        if (syncRemovalsDialog?.isShowing == true || !confirmation.needsAnswer()) return@collect
+                        syncRemovalsDialog = SyncRemovalsDialog.show(this@MainActivity, server.kind, confirmation)
+                    }
                 }
             }
         }

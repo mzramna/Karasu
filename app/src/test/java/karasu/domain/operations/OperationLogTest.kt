@@ -1,7 +1,6 @@
 package karasu.domain.operations
 
-import karasu.domain.suwayomi.ServerPreferences
-import karasu.domain.suwayomi.interactor.InMemoryPreferenceStore
+import karasu.domain.sync.InMemoryPreferenceStore
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -9,11 +8,9 @@ import org.junit.jupiter.api.Test
 
 class OperationLogTest {
 
-    private fun enabledPreferences() = ServerPreferences(InMemoryPreferenceStore()).apply { enabled().set(true) }
-
     @Test
-    fun `nothing is recorded while the sync is off`() = runBlocking {
-        val log = OperationLog(ServerPreferences(InMemoryPreferenceStore())) { 100L }
+    fun `nothing is recorded while no sync server is in use`() = runBlocking {
+        val log = OperationLog(InMemoryPreferenceStore(), { false }) { 100L }
         log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 1)
 
         assertEquals(emptyList<LocalOp>(), log.all())
@@ -21,45 +18,44 @@ class OperationLogTest {
 
     @Test
     fun `the target tells two extension repos apart`() = runBlocking {
-        val log = OperationLog(enabledPreferences()) { 100L }
+        val log = OperationLog(InMemoryPreferenceStore(), { true }) { 100L }
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://a/repo")
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://b/repo")
 
-        assertEquals(2, log.pending().size)
+        assertEquals(2, log.all().size)
         assertEquals(100L, log.latest(OpEntity.EXTENSION_REPO, name = "https://a/repo"))
         assertNull(log.latest(OpEntity.EXTENSION_REPO, name = "https://c/repo"))
     }
 
     @Test
-    fun `operations the server confirmed are forgotten and the others stay`() = runBlocking {
-        val log = OperationLog(enabledPreferences()) { 100L }
-        log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://a/repo")
-        log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://b/repo")
-        val sent = log.pending().first { it.name == "https://a/repo" }
+    fun `the latest change of a chapter is the one that dates it`() = runBlocking {
+        var now = 100L
+        val log = OperationLog(InMemoryPreferenceStore(), { true }) { now }
+        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 1)
+        now = 300L
+        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 1)
 
-        log.remove(listOf(sent.id))
-
-        assertEquals(listOf("https://b/repo"), log.all().map { it.name })
-        assertNull(log.latest(OpEntity.EXTENSION_REPO, name = "https://a/repo"), "its record is the server's now")
+        assertEquals(300L, log.latest(OpEntity.PROGRESS, chapterId = 1))
+        assertNull(log.latest(OpEntity.PROGRESS, chapterId = 2))
     }
 
     @Test
-    fun `a big sync does not push the user's operations out, and is itself capped`() = runBlocking {
-        val log = OperationLog(enabledPreferences()) { 100L }
-        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 0)
+    fun `old operations are pruned`() = runBlocking {
+        var now = 100L
+        val log = OperationLog(InMemoryPreferenceStore(), { true }) { now }
+        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 1)
+        now = 10_000L
+        log.record(OpEntity.PROGRESS, OpAction.SET, chapterId = 2)
 
-        log.recordFromSync((1L..10_001L).map { LocalOp(entity = OpEntity.PROGRESS, action = OpAction.SET, chapterId = it) })
+        log.prune(olderThanMillis = 1_000L)
 
-        val (synced, user) = log.all().partition { it.fromSync }
-        assertEquals(listOf(0L), user.map { it.chapterId })
-        assertEquals(10_000, synced.size)
-        assertNull(log.latest(OpEntity.PROGRESS, chapterId = 10_001), "what the sync did settles no conflict")
+        assertEquals(listOf(2L), log.all().map { it.chapterId })
     }
 
     @Test
     fun `the last operation on a repository says whether it was added or removed`() = runBlocking {
         var now = 100L
-        val log = OperationLog(enabledPreferences()) { now }
+        val log = OperationLog(InMemoryPreferenceStore(), { true }) { now }
         log.record(OpEntity.EXTENSION_REPO, OpAction.SET, name = "https://a/repo")
         now = 200L
         log.record(OpEntity.EXTENSION_REPO, OpAction.REMOVE, name = "https://a/repo")

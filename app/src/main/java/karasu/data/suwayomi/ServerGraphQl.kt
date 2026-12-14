@@ -1,8 +1,15 @@
 package karasu.data.suwayomi
 
-import karasu.domain.suwayomi.models.LenientIdSerializer
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The few GraphQL operations of Suwayomi's own `/api/graphql` that the sync needs, written out by
@@ -27,25 +34,17 @@ internal object ServerGraphQl {
         }
     """
 
-    const val RENAME_CATEGORY = """
-        mutation KarasuRenameCategory(${'$'}id: Int!, ${'$'}name: String!) {
-          updateCategory(input: {id: ${'$'}id, patch: {name: ${'$'}name}}) {
-            category { id name order default }
-          }
-        }
-    """
-
     /** The extensions the server has installed: a short list, not the ~1700 the repositories offer. */
     const val INSTALLED_EXTENSIONS = """
         query KarasuInstalledExtensions {
-          extensions(condition: {isInstalled: true}) { nodes { pkgName isInstalled } }
+          extensions(condition: {isInstalled: true}) { nodes { pkgName name lang versionCode isInstalled } }
         }
     """
 
     /** Only the extensions with these package names, with whether the server has each one installed. */
     const val EXTENSIONS_BY_PKG = """
         query KarasuExtensionsByPkg(${'$'}pkgNames: [String!]) {
-          extensions(filter: {pkgName: {in: ${'$'}pkgNames}}) { nodes { pkgName isInstalled } }
+          extensions(filter: {pkgName: {in: ${'$'}pkgNames}}) { nodes { pkgName name lang versionCode isInstalled } }
         }
     """
 
@@ -72,14 +71,6 @@ internal object ServerGraphQl {
         }
     """
 
-    const val REMOVE_EXTENSION_STORE = """
-        mutation KarasuRemoveExtensionStore(${'$'}indexUrl: String!) {
-          removeExtensionStore(input: {indexUrl: ${'$'}indexUrl}) {
-            clientMutationId
-          }
-        }
-    """
-
     const val UPDATE_MANGA_CATEGORIES = """
         mutation KarasuUpdateMangaCategories(${'$'}id: Int!, ${'$'}add: [Int!], ${'$'}remove: [Int!]) {
           updateMangaCategories(
@@ -90,12 +81,62 @@ internal object ServerGraphQl {
         }
     """
 
-    /** Takes a manga out of the server's library; the server keeps the manga and its chapters. */
-    const val REMOVE_FROM_LIBRARY = """
-        mutation KarasuRemoveFromLibrary(${'$'}id: Int!) {
-          updateManga(input: {id: ${'$'}id, patch: {inLibrary: false}}) {
+    /** Puts a manga in or takes it out of the server's library; the server keeps the manga and its chapters. */
+    const val SET_IN_LIBRARY = """
+        mutation KarasuSetInLibrary(${'$'}id: Int!, ${'$'}inLibrary: Boolean!) {
+          updateManga(input: {id: ${'$'}id, patch: {inLibrary: ${'$'}inLibrary}}) {
             clientMutationId
           }
+        }
+    """
+
+    /** The server's row for a work, in its library or not: how a work is found by source and url. */
+    const val FIND_MANGA = """
+        query KarasuFindManga(${'$'}sourceId: LongString!, ${'$'}url: String!) {
+          mangas(condition: {sourceId: ${'$'}sourceId, url: ${'$'}url}) {
+            nodes { id inLibrary }
+          }
+        }
+    """
+
+    /** One chapter of a work, by source, work url and chapter url. */
+    const val FIND_CHAPTER = """
+        query KarasuFindChapter(${'$'}sourceId: LongString!, ${'$'}url: String!, ${'$'}chapterUrl: String!) {
+          mangas(condition: {sourceId: ${'$'}sourceId, url: ${'$'}url}) {
+            nodes { chapters(condition: {url: ${'$'}chapterUrl}) { nodes { id isDownloaded } } }
+          }
+        }
+    """
+
+    const val CHAPTER_DOWNLOADED = """
+        query KarasuChapterDownloaded(${'$'}id: Int!) {
+          chapter(id: ${'$'}id) { id isDownloaded }
+        }
+    """
+
+    const val ENQUEUE_DOWNLOAD = """
+        mutation KarasuEnqueueDownload(${'$'}id: Int!) {
+          enqueueChapterDownload(input: {id: ${'$'}id}) { clientMutationId }
+        }
+    """
+
+    /** Karasu's own data on a work that Suwayomi has no field for (merged sources, notes, tracking), as meta. */
+    const val SET_MANGA_META = """
+        mutation KarasuSetMangaMeta(${'$'}mangaId: Int!, ${'$'}key: String!, ${'$'}value: String!) {
+          setMangaMeta(input: {meta: {mangaId: ${'$'}mangaId, key: ${'$'}key, value: ${'$'}value}}) { clientMutationId }
+        }
+    """
+
+    const val ABOUT_SERVER = """
+        query KarasuAboutServer {
+          aboutServer { name version buildType }
+        }
+    """
+
+    /** A backup made by the server (Mihon's format, which the app restores); the answer is where to download it. */
+    const val CREATE_BACKUP = """
+        mutation KarasuCreateBackup {
+          createBackup(input: {}) { url }
         }
     """
 
@@ -124,10 +165,34 @@ internal object ServerGraphQl {
               description
               genre
               status
+              inLibraryAt
               categories { nodes { id } }
-              chapters { nodes { id url name chapterNumber scanlator uploadDate sourceOrder isRead lastPageRead lastReadAt pageCount } }
+              meta { key value }
+              chapters { nodes { id url name chapterNumber scanlator isRead isBookmarked lastPageRead lastReadAt } }
             }
             pageInfo { hasNextPage }
+          }
+        }
+    """
+
+    /** One work of the server, with what [LIBRARY] reads of each: for a work just put in the server's library. */
+    const val MANGA = """
+        query KarasuManga(${'$'}id: Int!) {
+          manga(id: ${'$'}id) {
+            id
+            sourceId
+            url
+            title
+            thumbnailUrl
+            author
+            artist
+            description
+            genre
+            status
+            inLibraryAt
+            categories { nodes { id } }
+            meta { key value }
+            chapters { nodes { id url name chapterNumber scanlator isRead isBookmarked lastPageRead lastReadAt } }
           }
         }
     """
@@ -161,16 +226,13 @@ data class RemoteChapter(
     val id: Int,
     val url: String,
     val isRead: Boolean = false,
+    val isBookmarked: Boolean = false,
     val lastPageRead: Int = 0,
     /** When the chapter was last read, in epoch seconds; 0 when it is not in the history. */
     val lastReadAt: Long = 0,
     val name: String = "",
     val chapterNumber: Float = -1f,
     val scanlator: String? = null,
-    val uploadDate: Long = 0,
-    val sourceOrder: Int = 0,
-    /** -1 while the server has not fetched the pages. */
-    val pageCount: Int = -1,
 )
 
 /** A manga of the server's library, identified for matching by [sourceId] + [url], never by [id]. */
@@ -180,13 +242,17 @@ data class RemoteManga(
     val url: String,
     val categoryIds: Set<Int>,
     val chapters: List<RemoteChapter>,
+    /** When the work entered the server's library, in epoch seconds. */
+    val inLibraryAt: Long = 0,
+    /** The work's meta entries (`key -> value`). */
+    val meta: Map<String, String> = emptyMap(),
     val title: String = "",
     val thumbnailUrl: String? = null,
     val author: String? = null,
     val artist: String? = null,
     val description: String? = null,
     val genres: List<String> = emptyList(),
-    /** The server's enum name, e.g. ONGOING; see the import in SyncSuwayomiServer. */
+    /** The server's enum name, e.g. ONGOING. */
     val status: String = "UNKNOWN",
 )
 
@@ -203,7 +269,13 @@ internal data class RemoteExtensionStore(val indexUrl: String)
 internal data class ExtensionsData(val extensions: Nodes<RemoteExtension>)
 
 @Serializable
-internal data class RemoteExtension(val pkgName: String, val isInstalled: Boolean)
+internal data class RemoteExtension(
+    val pkgName: String,
+    val isInstalled: Boolean,
+    val name: String = "",
+    val lang: String = "",
+    val versionCode: Long = 0,
+)
 
 @Serializable
 internal data class CategoriesData(val categories: Nodes<RemoteCategory>)
@@ -215,10 +287,43 @@ internal data class CreateCategoryData(val createCategory: CreatedCategory) {
 }
 
 @Serializable
-internal data class RenameCategoryData(val updateCategory: CreateCategoryData.CreatedCategory)
+internal data class MetaEntry(val key: String, val value: String)
+
+@Serializable
+internal data class FoundMangaData(val mangas: Nodes<FoundManga>) {
+    @Serializable
+    data class FoundManga(val id: Int, val inLibrary: Boolean = false)
+}
+
+@Serializable
+internal data class FoundChapterData(val mangas: Nodes<MangaChapters>) {
+    @Serializable
+    data class MangaChapters(val chapters: Nodes<FoundChapter> = Nodes())
+}
+
+@Serializable
+internal data class FoundChapter(val id: Int, val isDownloaded: Boolean = false)
+
+@Serializable
+internal data class ChapterDownloadedData(val chapter: FoundChapter? = null)
+
+@Serializable
+internal data class AboutServerData(val aboutServer: AboutServer) {
+    @Serializable
+    data class AboutServer(val name: String = "Suwayomi", val version: String = "", val buildType: String = "")
+}
+
+@Serializable
+internal data class CreateBackupData(val createBackup: CreatedBackup) {
+    @Serializable
+    data class CreatedBackup(val url: String)
+}
 
 @Serializable
 internal data class LibraryData(val mangas: MangaPage)
+
+@Serializable
+internal data class MangaData(val manga: MangaNode)
 
 @Serializable
 internal data class MangaPage(val nodes: List<MangaNode> = emptyList(), val pageInfo: PageInfo = PageInfo())
@@ -238,7 +343,9 @@ internal data class MangaNode(
     val description: String? = null,
     val genre: List<String> = emptyList(),
     val status: String = "UNKNOWN",
+    val inLibraryAt: Long = 0,
     val categories: Nodes<CategoryId> = Nodes(),
+    val meta: List<MetaEntry> = emptyList(),
     val chapters: Nodes<RemoteChapter> = Nodes(),
 ) {
     @Serializable
@@ -250,6 +357,8 @@ internal data class MangaNode(
         url = url,
         categoryIds = categories.nodes.mapTo(mutableSetOf()) { it.id },
         chapters = chapters.nodes,
+        inLibraryAt = inLibraryAt,
+        meta = meta.associate { it.key to it.value },
         title = title,
         thumbnailUrl = thumbnailUrl,
         author = author,
@@ -258,4 +367,18 @@ internal data class MangaNode(
         genres = genre,
         status = status,
     )
+}
+
+/**
+ * A source id travels as a string because a 64-bit id does not fit in a JavaScript number; GraphQL
+ * sends it as a `LongString`. Accepting a bare number too costs nothing and survives a server that
+ * forgets, so the model always holds a string and callers convert with `toLongOrNull()`.
+ */
+object LenientIdSerializer : KSerializer<String> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LenientId", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): String =
+        (decoder as? JsonDecoder)?.decodeJsonElement()?.jsonPrimitive?.content ?: decoder.decodeString()
+
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
 }

@@ -69,7 +69,7 @@ import karasu.core.archive.ZipWriter
 import karasu.core.metadata.COMIC_INFO_FILE
 import karasu.core.metadata.ComicInfo
 import karasu.core.metadata.getComicInfo
-import karasu.data.suwayomi.ServerChapterDownloader
+import karasu.data.sync.ServerChapterDownloader
 import karasu.domain.category.interactor.GetCategories
 import karasu.domain.download.DownloadPreferences
 import karasu.domain.translation.TranslationPreferences
@@ -97,8 +97,6 @@ class Downloader(
     private val translationPreferences: TranslationPreferences by injectLazy()
     private val translationManager: TranslationManager by injectLazy()
     private val serverChapterDownloader: ServerChapterDownloader by injectLazy()
-    private val koreaderPreferences: karasu.domain.koreader.KoreaderPreferences by injectLazy()
-    private val koreaderApi: karasu.data.koreader.KoreaderApi by injectLazy()
 
     /**
      * Store for persisting downloads across restarts.
@@ -384,8 +382,8 @@ class Downloader(
         }
         val chapterDirname = provider.getChapterDirName(download.chapter, includeId = downloadPreferences.downloadWithId().get())
 
-        // A chapter the Suwayomi server already has is copied from it instead of re-downloaded.
-        // Any failure returns false and the download carries on from the source as usual.
+        // A chapter a sync server (Yatagarasu or Suwayomi) already has is copied from it instead of
+        // re-downloaded. Any failure returns false and the download carries on from the source as usual.
         if (serverChapterDownloader.isActive()) {
             download.status = Download.State.DOWNLOADING
             val copied = serverChapterDownloader.tryFetch(
@@ -401,13 +399,6 @@ class Downloader(
                 translateAfterDownload(download)
                 return
             }
-        }
-
-        // Companion fast-path: stream the CBZ straight from Yatagarasu (or Suwayomi via Yatagarasu)
-        // over LAN/Tailscale before touching the internet source. Transparently falls back to web
-        // when the server does not have the chapter or is unreachable.
-        if (tryDownloadFromCompanion(download, mangaDir, chapterDirname)) {
-            return
         }
 
         val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
@@ -510,55 +501,6 @@ class Downloader(
                 // is also where `findChapterDir` will look for what was just downloaded.
                 translationManager.translateChapter(download.manga, download.chapter, download.source)
             }
-        }
-    }
-
-    /**
-     * Attempts to stream the chapter CBZ directly from Yatagarasu (or Suwayomi via Yatagarasu).
-     * Returns true when the chapter is completely stored and cached locally; false triggers a
-     * transparent fallback to downloading pages from the internet source.
-     */
-    private suspend fun tryDownloadFromCompanion(
-        download: Download,
-        mangaDir: UniFile,
-        chapterDirname: String,
-    ): Boolean {
-        if (!koreaderPreferences.preferServerDownloads().get() || !koreaderApi.isConfigured) {
-            return false
-        }
-        val tmpName = "$chapterDirname.cbz.tmp"
-        val finalName = "$chapterDirname.cbz"
-        val tmpFile = mangaDir.createFile(tmpName) ?: return false
-        return try {
-            download.status = Download.State.DOWNLOADING
-            val fetched = koreaderApi.downloadChapterCbz(
-                sourceId = download.manga.source,
-                mangaUrl = download.manga.url,
-                chapterUrl = download.chapter.url,
-                acquire = koreaderPreferences.acquireViaServer().get(),
-                destFile = tmpFile,
-            )
-            if (!fetched) {
-                tmpFile.delete()
-                return false
-            }
-            mangaDir.findFile(finalName)?.delete()
-            if (!tmpFile.renameTo(finalName)) {
-                tmpFile.delete()
-                return false
-            }
-            cache.addChapter(chapterDirname, mangaDir, download.manga)
-            download.status = Download.State.DOWNLOADED
-            translateAfterDownload(download)
-            Logger.i { "Downloaded ${download.chapter.name} directly from Yatagarasu companion" }
-            true
-        } catch (e: CancellationException) {
-            tmpFile.delete()
-            throw e
-        } catch (e: Exception) {
-            tmpFile.delete()
-            Logger.w(e) { "Companion CBZ download failed for ${download.chapter.name}, falling back to source" }
-            false
         }
     }
 
