@@ -1087,7 +1087,7 @@
     <string name="suwayomi_never_synced">Never synced</string>
     <string name="suwayomi_last_sync">%1$s · %2$s</string>
     <string name="suwayomi_confirm_removals">Confirm removals</string>
-    <string name="suwayomi_confirm_removals_summary">Ask before a sync removes anything, here or on the server: downloaded chapters, works in the library, extension repositories, merged sources, history entries or category links</string>
+    <string name="suwayomi_confirm_removals_summary">Ask before a sync takes works out of the library, here or on the server, or out of categories on this device</string>
     <string name="suwayomi_removals_title">Confirm removals</string>
     <string name="suwayomi_removals_message">This sync would remove %1$d items. Nothing has been removed yet.</string>
     <string name="suwayomi_removals_here">On this device (received from the server):</string>

@@ -113,7 +113,7 @@ class SyncState(private val store: PreferenceStore, private val prefix: String) 
 
     private fun stateKey(name: String) = Preference.appStateKey(key(name))
 
-    /** Stop and ask before a sync removes anything, here or on the server (on by default). */
+    /** Stop and ask before a sync takes works out of the library (here or on the server) or out of categories here (on by default). */
     fun confirmRemovals() = store.getBoolean(key("confirm_removals"), true)
 
     /** A work taken out of the library here is taken out of the server's library too. */
@@ -129,6 +129,9 @@ class SyncState(private val store: PreferenceStore, private val prefix: String) 
      * `sourceId|url` of works taken out of the library here and left on the server (removals not sent). The sync does
      * not bring them back; adding one to the library again here makes it a normal work again.
      */
+    /** For a server that reconciles in the app: the works in its library when the last sync ended. */
+    fun serverLibraryKeys() = store.getStringSet(stateKey("server_library_keys"), emptySet())
+
     fun keptOnServerKeys() = store.getStringSet(stateKey("kept_on_server_keys"), emptySet())
 
     /** The server's clock at the end of the last sync, sent back as `lastSyncAt`. */

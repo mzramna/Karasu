@@ -25,6 +25,7 @@ import karasu.domain.manga.interactor.InsertManga
 import karasu.domain.manga.interactor.UpdateManga
 import karasu.domain.manga.merged.interactor.MergedSources
 import karasu.domain.manga.models.MangaUpdate
+import karasu.domain.operations.LocalOp
 import karasu.domain.operations.OpEntity
 import karasu.domain.operations.OperationLog
 import karasu.domain.operations.SyncOrigin
@@ -112,6 +113,28 @@ class SyncLibrary(
         private val state = server.settings.state
         private val held = mutableListOf<PlannedRemoval>()
 
+        // The operation log read once per run: the last change of each chapter and of each work's categories.
+        private val userOps = operations.all().filterNot { it.fromSync }
+        private val progressTs = userOps.latestBy(OpEntity.PROGRESS) { it.chapterId }
+        private val categoryLinkTs = userOps.latestBy(OpEntity.CATEGORY_LINK) { it.mangaId }
+
+        private fun List<LocalOp>.latestBy(entity: String, id: (LocalOp) -> Long?): Map<Long, Long> =
+            filter { it.entity == entity }
+                .mapNotNull { op -> id(op)?.let { it to op.ts } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, times) -> times.max() }
+
+        /**
+         * When the chapter's reading state last changed here: the user's last change on record, or, for a chapter read
+         * before the log existed, the best guess the chapter row has. 0 for an untouched chapter, so a fresh chapter
+         * list never overrides progress recorded elsewhere.
+         */
+        private fun chapterTimestamp(id: Long?, read: Boolean, bookmark: Boolean, page: Int, dateFetch: Long, dateUpload: Long): Long {
+            id?.let { progressTs[it] }?.let { return it }
+            val hasProgress = read || bookmark || page > 0
+            return if (hasProgress) maxOf(dateFetch, dateUpload) else 0L
+        }
+
         private fun allowRemoval(kind: RemovalKind, side: RemovalSide, key: String, label: String): Boolean {
             if (approved == null || key in approved) return true
             held += PlannedRemoval(kind, side, key, label)
@@ -137,7 +160,7 @@ class SyncLibrary(
 
                 val mangaCategories = entries.mapNotNull { categoryById[it.category] }.filter { (it.id ?: 0) > 0 }
                 localCategoryIds[mangaId] = mangaCategories.mapNotNullTo(mutableSetOf()) { it.id?.toLong() }
-                val categoriesTs = operations.latest(OpEntity.CATEGORY_LINK, mangaId = mangaId) ?: 0L
+                val categoriesTs = categoryLinkTs[mangaId] ?: 0L
                 sentCategoriesTs[mangaId] = categoriesTs
 
                 val merges = mergedSources.await(mangaId).map {
@@ -384,6 +407,7 @@ class SyncLibrary(
             state.syncedMangaKeys().set(finalKeys)
             state.keptOnServerKeys().set(keptOnServer + newlyKept)
             state.lastServerSyncAt().set(merged.serverTime.takeIf { it > 0 } ?: System.currentTimeMillis())
+            operations.prune() // a month back is more than any conflict can reach
 
             return Summary(
                 mangaAdded = mangaAdded,
@@ -524,17 +548,6 @@ class SyncLibrary(
                 }
             }
         }
-    }
-
-    /**
-     * When the chapter's reading state last changed here: the user's last change on record, or, for a chapter read
-     * before the log existed, the best guess the chapter row has. 0 for an untouched chapter, so a fresh chapter list
-     * never overrides progress recorded elsewhere.
-     */
-    private fun chapterTimestamp(id: Long?, read: Boolean, bookmark: Boolean, page: Int, dateFetch: Long, dateUpload: Long): Long {
-        operations.latest(OpEntity.PROGRESS, chapterId = id)?.let { return it }
-        val hasProgress = read || bookmark || page > 0
-        return if (hasProgress) maxOf(dateFetch, dateUpload) else 0L
     }
 
     companion object {

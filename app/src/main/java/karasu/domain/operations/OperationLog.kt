@@ -143,7 +143,8 @@ class OperationLog(
     private fun log() = store.getString(Preference.appStateKey("sync_operation_log"), "")
 
     private fun load(): List<LocalOp> {
-        val raw = log().get()
+        // Earlier versions kept the log under the Suwayomi sync's name; it is carried over the first time.
+        val raw = log().get().ifBlank { store.getString(Preference.appStateKey("suwayomi_operation_log"), "").get() }
         if (raw.isBlank()) return emptyList()
         return try {
             json.decodeFromString(serializer, raw)

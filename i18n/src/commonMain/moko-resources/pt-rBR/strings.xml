@@ -235,7 +235,7 @@
     <string name="suwayomi_never_synced">Nunca sincronizado</string>
     <string name="suwayomi_last_sync">%1$s · %2$s</string>
     <string name="suwayomi_confirm_removals">Confirmar remoções</string>
-    <string name="suwayomi_confirm_removals_summary">Pergunta antes de uma sincronização remover qualquer coisa, aqui ou no servidor: capítulos baixados, obras da biblioteca, repositórios de extensões, fontes mescladas, itens do histórico ou obras de uma categoria</string>
+    <string name="suwayomi_confirm_removals_summary">Pergunta antes de uma sincronização tirar obras da biblioteca, aqui ou no servidor, ou tirar obras de categorias neste aparelho</string>
     <string name="suwayomi_removals_title">Confirmar remoções</string>
     <string name="suwayomi_removals_message">Esta sincronização removeria %1$d itens. Nada foi removido ainda.</string>
     <string name="suwayomi_removals_here">Neste aparelho (recebido do servidor):</string>

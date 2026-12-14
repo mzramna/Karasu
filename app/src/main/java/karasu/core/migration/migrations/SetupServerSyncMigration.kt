@@ -2,6 +2,7 @@ package karasu.core.migration.migrations
 
 import android.app.Application
 import eu.kanade.tachiyomi.data.sync.ServerSyncJob
+import eu.kanade.tachiyomi.util.system.workManager
 import karasu.core.migration.Migration
 import karasu.core.migration.MigrationContext
 
@@ -14,6 +15,9 @@ class SetupServerSyncMigration : Migration {
 
     override suspend fun invoke(migrationContext: MigrationContext): Boolean {
         val context = migrationContext.get<Application>() ?: return false
+        // The Suwayomi job of earlier versions ran a worker class that no longer exists.
+        context.workManager.cancelUniqueWork("SuwayomiSync")
+        context.workManager.cancelUniqueWork("SuwayomiSync:manual")
         ServerSyncJob.setupTasks(context)
         ServerSyncJob.startIfAutomatic(context)
         return true

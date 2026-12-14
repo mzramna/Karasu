@@ -29,6 +29,7 @@ import karasu.domain.sync.SyncServers
 import karasu.domain.sync.interactor.SyncLibrary
 import karasu.i18n.MR
 import karasu.util.lang.getString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -69,6 +70,8 @@ class ServerSyncJob(context: Context, workerParams: WorkerParameters) :
             Logger.i { "${kind.displayName} library synced: $result" }
             record(settings, describe(result))
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(e) { "${kind.displayName} library sync failed" }
             record(settings, applicationContext.getString(MR.strings.koreader_sync_failed_summary, e.message ?: e::class.simpleName.orEmpty()))

@@ -64,30 +64,37 @@ class SuwayomiSyncServer(
             library.remove(key)?.let { api.setInLibrary(it.id, false) }
         }
 
+        // What was in the server's library when the last sync ended: only those can have been taken out there.
+        val lastServerLibrary = settings.state.serverLibraryKeys().get()
         val merged = mutableListOf<SyncManga>()
         val clientKeys = mutableSetOf<String>()
+        val inServerLibrary = library.keys.toMutableSet()
         for (client in payload.mangas) {
             if (!client.favorite) continue
             val key = key(client.sourceId.toString(), client.url)
             clientKeys += key
-            val remote = library[key] ?: when (val found = runCatching { api.findManga(client.sourceId, client.url) }.getOrNull()) {
+            val alreadyThere = key in library
+            val remote = library[key] ?: when (val found = findMangaOrNull(client.sourceId, client.url)) {
                 // Never browsed on the server: it cannot be added there, the device keeps it as it is.
                 null -> {
                     Logger.i { "Suwayomi does not know ${client.url}; kept on this device only" }
                     merged += client
                     continue
                 }
-                else -> if (found.inLibrary || lastSyncAt <= 0L || client.updatedAt > lastSyncAt) {
-                    // New on the device since the last sync (or the first sync): put it in the server's library.
+                else -> if (found.inLibrary || lastSyncAt <= 0L || client.updatedAt > lastSyncAt || key !in lastServerLibrary) {
+                    // New on the device since the last sync, the first sync, or never in the server's library (only
+                    // browsed there): put it in the server's library.
                     if (!found.inLibrary) api.setInLibrary(found.id, true)
+                    inServerLibrary += key
                     api.manga(found.id)
                 } else {
                     // Both had it at the last sync and the server took it out: a removal the device applies.
                     continue
                 }
             }
-            merged += mergeManga(client, remote, lastSyncAt, now, categoryIdByName, categoryNameById)
+            merged += mergeManga(client, remote, alreadyThere, lastSyncAt, now, categoryIdByName, categoryNameById)
         }
+        settings.state.serverLibraryKeys().set(inServerLibrary - deleted)
 
         // Works only the server has: the device imports them.
         for ((key, remote) in library) {
@@ -115,6 +122,8 @@ class SuwayomiSyncServer(
     private suspend fun mergeManga(
         client: SyncManga,
         remote: RemoteManga,
+        /** The work was in the server's library before this sync; a work just put there has no categories of its own. */
+        serverHadIt: Boolean,
         lastSyncAt: Long,
         now: Long,
         categoryIdByName: Map<String, Int>,
@@ -137,9 +146,15 @@ class SuwayomiSyncServer(
 
         // Categories: the side that changed them since the last sync wins.
         val serverNames = remote.categoryIds.mapNotNull { categoryNameById[it] }
-        val names = SyncMerge.categories(client.categories, client.categoriesUpdatedAt, serverNames, lastSyncAt)
+        val names = if (serverHadIt) {
+            SyncMerge.categories(client.categories, client.categoriesUpdatedAt, serverNames, lastSyncAt)
+        } else {
+            client.categories
+        }
         val wanted = names.mapNotNullTo(mutableSetOf()) { categoryIdByName[it.trim().lowercase()] }
-        api.updateMangaCategories(remote.id, wanted - remote.categoryIds, remote.categoryIds - wanted)
+        // Only the categories the sync knows: the server's "Default" is never touched.
+        val linked = remote.categoryIds.filterTo(mutableSetOf()) { it in categoryNameById }
+        api.updateMangaCategories(remote.id, wanted - linked, linked - wanted)
         val clientWon = names == client.categories
         val categoriesUpdatedAt = if (clientWon) client.categoriesUpdatedAt else now
 
@@ -320,6 +335,16 @@ class SuwayomiSyncServer(
     }
 
     private fun key(sourceId: String, url: String) = "$sourceId|$url"
+
+    /** The server's row for the work, or null when it has none or the lookup failed (the device then keeps it as is). */
+    private suspend fun findMangaOrNull(sourceId: Long, url: String) = try {
+        api.findManga(sourceId, url)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e) { "Suwayomi lookup of $url failed" }
+        null
+    }
 
     // endregion
 
