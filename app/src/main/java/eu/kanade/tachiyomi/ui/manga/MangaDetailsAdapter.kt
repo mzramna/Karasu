@@ -151,5 +151,7 @@ class MangaDetailsAdapter(
         fun toggleShelf()
         fun updateScroll()
         fun setFavButtonPopup(popupView: View)
+        fun showPersonalNotesDialog()
+        fun onQuickAction(action: MangaQuickAction)
     }
 }

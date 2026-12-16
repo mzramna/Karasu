@@ -26,7 +26,11 @@ import eu.kanade.tachiyomi.util.mapStatus
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.roundToTwoDecimal
 import eu.kanade.tachiyomi.util.view.compatToolTipText
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.view.inkCardBackground
 import eu.kanade.tachiyomi.util.view.scrollViewWith
+import eu.kanade.tachiyomi.util.view.themeTypeface
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlin.math.roundToInt
 import karasu.i18n.MR
@@ -50,6 +54,7 @@ class StatsController : BaseLegacyController<StatsControllerBinding>() {
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         scrollViewWith(binding.statsScrollView, true)
+        applyInkNumbers()
         handleGeneralStats()
         if (mangaDistinct.isNotEmpty()) {
             binding.viewDetailLayout.setOnClickListener {
@@ -58,6 +63,73 @@ class StatsController : BaseLegacyController<StatsControllerBinding>() {
             handleStatusDistribution()
         }
         if (scoresList.isNotEmpty()) handleScoreDistribution()
+    }
+
+    /** Under the ink (Sumi) theme, the big numbers use the theme's display face. */
+    private fun applyInkNumbers() {
+        val context = binding.root.context
+        if (!context.isInkStyle()) return
+        val face = context.themeTypeface(R.attr.karasuDisplayFont) ?: return
+        with(binding) {
+            listOf(
+                statsTotalMangaText, statsTotalChaptersText, statsChaptersReadText, statsMangaMeanScoreText,
+                statsTrackedMangaText, statsGlobalUpdateMangaText, statsChaptersDownloadedText,
+                statsReadDurationText, statsMangaLocalText, statsTotalTagsText, statsSourcesText, statsTrackersText,
+            ).forEach { number ->
+                number.typeface = face
+                // Design A: each figure sits on its own small card instead of floating on the page.
+                (number.parent as? android.view.View)?.let { cell ->
+                    cell.inkCardBackground(14)
+                    val pad = 12.dpToPx
+                    cell.setPadding(cell.paddingLeft, pad, cell.paddingRight, pad)
+                    (cell.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                        lp.marginStart = 3.dpToPx
+                        lp.marginEnd = 3.dpToPx
+                        cell.layoutParams = lp
+                    }
+                }
+            }
+            listOf(mangaStatsStatusLayout, mangaStatsScoreLayout).forEach { section ->
+                section.inkCardBackground()
+                val pad = 12.dpToPx
+                section.setPadding(pad, pad, pad, pad)
+                (section.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.marginStart = 3.dpToPx
+                    lp.marginEnd = 3.dpToPx
+                    section.layoutParams = lp
+                }
+            }
+            // Section titles in the Mincho title face and the accent, as the settings' groups are.
+            val titleFace = context.themeTypeface(R.attr.karasuTitleFont)
+            val accent = context.getResourceColor(R.attr.colorSecondary)
+            listOf(statsGeneralLabel, statsStatusLabel, statsScoreLabel).forEach { label ->
+                titleFace?.let { label.typeface = it }
+                label.setTextColor(accent)
+                label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+                // In from the cards' edge as far as the settings' group titles are (32dp from the
+                // screen's edge); at the cards' edge it stood 22px left of every other screen's.
+                // A title inside a section card already stands its 3dp margin and 12dp padding in,
+                // so it takes only the rest: with the full 19dp it stood 15dp in from the others.
+                val inCard = label.parent === mangaStatsStatusLayout || label.parent === mangaStatsScoreLayout
+                (label.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.marginStart = if (inCard) (19 - 3 - 12).dpToPx else 19.dpToPx
+                    label.layoutParams = lp
+                }
+            }
+            // The page's edge matches the other Sumi screens: cards 16dp in from the sides (the
+            // cells add 3dp of their own). 21dp put them at 24dp, 8dp in from the search fields
+            // and cards of the rest of the app.
+            (statsScrollView.getChildAt(0)?.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginStart = 13.dpToPx
+                lp.marginEnd = 13.dpToPx
+                statsScrollView.getChildAt(0).layoutParams = lp
+            }
+            // The button lines up with the cards' edge, not 3dp past it.
+            (viewDetailLayout.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginEnd = 3.dpToPx
+                viewDetailLayout.layoutParams = lp
+            }
+        }
     }
 
     private fun handleGeneralStats() {
@@ -101,7 +173,7 @@ class StatsController : BaseLegacyController<StatsControllerBinding>() {
 
     private fun handleStatusDistribution() {
         binding.mangaStatsStatusLayout.isVisible = true
-        val statusMap = StatsHelper.STATUS_COLOR_MAP
+        val statusMap = StatsHelper.statusColorMap(activity!!.isInkStyle())
         val pieEntries = ArrayList<PieEntry>()
 
         val mangaStatusDistributionList = statusMap.mapNotNull { (status, color) ->
@@ -139,7 +211,7 @@ class StatsController : BaseLegacyController<StatsControllerBinding>() {
 
     private fun handleScoreDistribution() {
         binding.mangaStatsScoreLayout.isVisible = true
-        val scoreMap = StatsHelper.SCORE_COLOR_MAP
+        val scoreMap = StatsHelper.scoreColorMap(activity!!.isInkStyle())
         val userScoreList = scoresList.groupingBy { it.roundToInt().coerceIn(1..10) }
             .eachCount().toSortedMap()
 

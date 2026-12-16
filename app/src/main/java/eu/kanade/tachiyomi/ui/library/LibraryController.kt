@@ -51,6 +51,7 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.github.florent37.viewtooltip.ViewTooltip
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import dev.icerock.moko.resources.StringResource
@@ -105,6 +106,17 @@ import eu.kanade.tachiyomi.util.system.getResourceDrawable
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
 import eu.kanade.tachiyomi.util.system.isImeVisible
 import eu.kanade.tachiyomi.util.system.launchIO
+import eu.kanade.tachiyomi.util.system.withUIContext
+import eu.kanade.tachiyomi.util.view.InkBottomNavigationView
+import eu.kanade.tachiyomi.util.view.InkGooView
+import eu.kanade.tachiyomi.util.view.InkNavPill
+import eu.kanade.tachiyomi.util.view.ink.InkFold
+import eu.kanade.tachiyomi.util.view.ink.InkFoldFrame
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import eu.kanade.tachiyomi.data.database.models.Chapter
+import karasu.domain.chapter.interactor.GetChapter
+import karasu.presentation.library.components.InkCategoryTab
+import karasu.presentation.library.components.InkContinue
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -135,6 +147,7 @@ import eu.kanade.tachiyomi.widget.EmptyView
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlin.random.nextInt
@@ -149,6 +162,29 @@ import karasu.domain.ui.UiPreferences
 import karasu.i18n.MR
 import karasu.util.lang.getString
 import android.R as AR
+
+/** Sumi: how far the category pill floats over the ink it joins (the bar, or the risen sheet). */
+// Sumi: how far the category pill sinks into the bar (or the sheet's ink), so the two are one
+// piece of ink with no strip of the cards between them.
+private const val INK_HOPPER_SINK_DP = 4
+private const val HOPPER_DROP_DP = 34
+
+// Sumi: how much deeper than the pill the folded drop sinks into the bar.
+private const val HOPPER_DROP_EXTRA_SINK_DP = 8
+
+// Sumi: how far in from the pill's own end the drop stands, so it sits on the bar's straight top
+// and not on its rounded corner, and is under the bar for its neck when it is stretched.
+private const val HOPPER_DROP_INSET_DP = 24
+
+// Sumi: the pill's side margin, so its ends and their feet stand on the bar's straight top (bar
+// sides 16dp + its 32dp corner) and not over its rounded corners.
+private const val INK_HOPPER_SIDE_DP = 48
+
+/** Sumi: Z of the category ink and the hopper, over the filter sheet (7dp in the stock layout). */
+private const val INK_GOO_Z_DP = 8
+
+private const val HOPPER_UNFOLD_MS = 560L
+private const val HOPPER_FOLD_MS = 420L
 
 open class LibraryController(
     bundle: Bundle? = null,
@@ -215,6 +251,20 @@ open class LibraryController(
 
     private var observeLater: Boolean = false
     var searchItem = SearchGlobalItem()
+    // Only under Sumi, checked each time: the controller outlives a theme change, its views do not.
+    private val inkHeader: LibraryInkHeaderItem?
+        get() = if (isSubClass || activity?.isInkStyle() != true) null else inkHeaderItem
+    private val inkHeaderItem: LibraryInkHeaderItem by lazy {
+        LibraryInkHeaderItem(
+            onOpenManga = { manga ->
+                manga.id?.let { router.pushController(MangaDetailsController(it).withFadeTransaction()) }
+            },
+            onContinue = { manga -> continueInkReading(manga) },
+            onTab = { order ->
+                presenter.categories.find { it.order == order }?.let { scrollToCategory(it) }
+            },
+        )
+    }
 
     var snack: Snackbar? = null
     var displaySheet: TabbedLibraryDisplaySheet? = null
@@ -250,6 +300,9 @@ open class LibraryController(
         get() = preferences.showCategoryInTitle().get() && presenter.showAllCategories
     private lateinit var elevateAppBar: ((Boolean) -> Unit)
     private var hopperOffset = 0f
+
+    /** Sumi: where the category pill rests, taken while the filter sheet is in the bar. */
+    private var hopperRestWhileSheetOut: Float? = null
     private val maxHopperOffset: Float
         get() = if (activityBinding?.bottomNav != null && !isSubClass) {
             55f.dpToPx
@@ -359,6 +412,9 @@ open class LibraryController(
             when (newState) {
                 RecyclerView.SCROLL_STATE_DRAGGING -> {
                     binding.fastScroller.showScrollbar()
+                    // Sumi: the open pill hides with the rest when the list is dragged, and comes
+                    // back folded. Only a drag: the pill's own arrows scroll the list too.
+                    foldInkHopper()
                 }
                 RecyclerView.SCROLL_STATE_IDLE -> {
                     updateHopperPosition()
@@ -389,7 +445,9 @@ open class LibraryController(
         val systemInsets = view?.rootWindowInsetsCompat?.getInsets(systemBars())
         val bottomSheet = binding.filterBottomSheet.filterBottomSheet
         if (bottomBar != null) {
-            bottomSheet.translationY = if (bottomSheet.sheetBehavior.isHidden()) {
+            // Under Sumi the bar floats with nothing behind it, so a hidden sheet stays below the screen
+            // instead of waiting behind the bar.
+            bottomSheet.translationY = if (bottomSheet.sheetBehavior.isHidden() && !bottomSheet.context.isInkStyle()) {
                 bottomBar.translationY - bottomBar.height
             } else {
                 0f
@@ -444,6 +502,80 @@ open class LibraryController(
         }
     }
 
+    private fun showInkHeader() {
+        val header = inkHeader ?: return
+        if (query.isBlank() && !adapter.scrollableHeaders.contains(header)) {
+            adapter.addScrollableHeader(header)
+        }
+    }
+
+    /** Fills the Sumi header from the library, then the "continue" card from the reading history. */
+    private fun updateInkHeader(items: List<LibraryItem>) {
+        val header = inkHeader ?: return
+        // Collapsed categories keep their series in a placeholder: count those too, or a library
+        // with every category folded reads "0 series".
+        val hidden = items.filterIsInstance<LibraryPlaceholderItem>()
+            .flatMap { (it.type as? LibraryPlaceholderItem.Type.Hidden)?.hiddenItems.orEmpty() }
+        val manga = (items.filterIsInstance<LibraryMangaItem>() + hidden).map { it.manga }.distinctBy { it.manga.id }
+        header.seriesCount = manga.size
+        header.newChapters = manga.sumOf { it.unread.coerceAtLeast(0) }
+        // Categories show one way at a time: as tabs over a single category, or, with "show all
+        // categories" on, as the headers down the list. Never both.
+        header.tabs = if (presenter.categories.size > 1 && presenter.groupType == BY_DEFAULT && !presenter.showAllCategories) {
+            presenter.categories.map { category ->
+                InkCategoryTab(
+                    order = category.order,
+                    name = category.name,
+                    count = presenter.getItemCountInCategories(category.id ?: 0),
+                )
+            }
+        } else {
+            emptyList()
+        }
+        header.activeTab = presenter.categories.find {
+            if (presenter.showAllCategories) it.order == activeCategory else presenter.currentCategoryId == it.id
+        }?.order ?: presenter.categories.firstOrNull()?.order ?: -1
+        showInkHeader()
+        val last = manga.filter { it.lastRead > 0 }.maxByOrNull { it.lastRead }?.manga
+        if (last?.id == null) {
+            header.continueReading = null
+            return
+        }
+        viewScope.launchIO {
+            val chapter = inkNextChapter(last)
+            withUIContext {
+                header.continueReading = chapter?.let {
+                    val pages = it.last_page_read + it.pages_left
+                    InkContinue(
+                        manga = last,
+                        chapterNumber = it.chapter_number.toInkNumber(),
+                        page = if (it.last_page_read > 0) it.last_page_read + 1 else 0,
+                        pageCount = if (it.last_page_read > 0 && pages > 1) pages else 0,
+                    )
+                }
+            }
+        }
+    }
+
+    /** The chapter being read, or else the first unread one, in reading order. */
+    private suspend fun inkNextChapter(manga: Manga): Chapter? {
+        val chapters = Injekt.get<GetChapter>().awaitAll(manga.id!!, true)
+            .sortedBy { it.chapter_number }
+        return chapters.firstOrNull { !it.read && it.last_page_read > 0 }
+            ?: chapters.firstOrNull { !it.read }
+    }
+
+    private fun continueInkReading(manga: Manga) {
+        val activity = activity ?: return
+        viewScope.launchIO {
+            val chapter = inkNextChapter(manga) ?: return@launchIO
+            withUIContext { activity.startActivity(ReaderActivity.newIntent(activity, manga, chapter)) }
+        }
+    }
+
+    private fun Float.toInkNumber(): String =
+        if (this % 1f == 0f) toInt().toString() else toString()
+
     fun saveActiveCategory(category: Category) {
         activeCategory = category.order
         val headerItem = getHeader() ?: return
@@ -456,6 +588,7 @@ open class LibraryController(
             if (presenter.showAllCategories) it.order == activeCategory else presenter.currentCategoryId == it.id
         }
         if (currentCategory > -1) {
+            inkHeader?.activeTab = presenter.categories[currentCategory].order
             binding.categoryRecycler.setCategories(currentCategory)
             binding.headerTitle.text = presenter.categories[currentCategory].name
             setSubtitle()
@@ -614,6 +747,8 @@ open class LibraryController(
             false
         }
         setupFilterSheet()
+        // Design A: the shelf sits on the page itself, not on a raised sheet of another grey.
+        if (view.context.isInkStyle()) binding.libraryGridRecycler.recycler.background = null
         setUpHopper()
         setPreferenceFlows()
         LibraryUpdateJob.updateFlow.onEach(::onUpdateManga).launchIn(viewScope)
@@ -738,9 +873,340 @@ open class LibraryController(
         }
     }
 
+    /** Sumi: the hopper is a raised pill with a hairline, its arrows in ink rather than on red. */
+    private var inkGoo: InkGooView? = null
+
+    /**
+     * Sumi: the hopper is a pill of liquid ink joined to the bottom pill ([InkGooView]): its neck
+     * stretches as the hopper is dragged, comes unstuck when it goes too far and joins up again
+     * when it comes back. Its arrows are in ink rather than on red.
+     */
+    private fun styleInkHopper() {
+        val context = binding.root.context
+        val hopper = binding.roundedCategoryHopper
+        // The goo view draws the pill; the card only holds the buttons.
+        hopper.root.cardElevation = 0f
+        hopper.root.strokeWidth = 0
+        hopper.root.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+        hopper.categoryHopperLayout.background = null
+        // Close over the bar, so its neck is a short bridge and not a stalk across the titles
+        // of the cards behind it.
+        hopper.root.updateLayoutParams<ViewGroup.MarginLayoutParams> { bottomMargin = 0 }
+        val ink = android.content.res.ColorStateList.valueOf(context.getResourceColor(R.attr.colorOnBackground))
+        val ripple = android.util.TypedValue().also {
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
+        }.resourceId
+        listOf(hopper.upCategory, hopper.downCategory, hopper.categoryButton).forEach {
+            it.imageTintList = ink
+            it.setBackgroundResource(ripple)
+        }
+
+        val rect = android.graphics.RectF()
+        val cardLoc = IntArray(2)
+        val gooLoc = IntArray(2)
+        val goo = InkGooView(context).apply {
+            card = card@{
+                if (!isBindingInitialized) return@card null
+                val view = binding.roundedCategoryHopper.root
+                if (!view.isLaidOut) return@card null
+                view.getLocationOnScreen(cardLoc)
+                getLocationOnScreen(gooLoc)
+                val x = (cardLoc[0] - gooLoc[0]).toFloat()
+                val y = (cardLoc[1] - gooLoc[1]).toFloat()
+                rect.apply { set(x, y, x + view.width * view.scaleX, y + view.height * view.scaleY) }
+            }
+            presence = {
+                if (!isBindingInitialized || !binding.categoryHopperFrame.isVisible) {
+                    0f
+                } else {
+                    val card = binding.roundedCategoryHopper.root
+                    binding.categoryHopperFrame.alpha * if (card.isVisible) card.alpha else 0f
+                }
+            }
+            accent = { hopperAccent }
+            glyph = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_label_outline_24dp)
+                ?.mutate()
+                ?.apply { setTint(context.getResourceColor(R.attr.colorOnSecondary)) }
+            // The fold below owns the content's alpha: the rise would show the arrows on the drop.
+            content = emptyList()
+            surface = surface@{
+                if (!isBindingInitialized) return@surface null
+                binding.filterBottomSheet.filterBottomSheet.inkSurface()
+            }
+        }
+        inkGoo = goo
+        // The drop sinks into the bar, which sits above it: a tap on the drop's lower part went
+        // to the bar and opened Browse. The bar lets through touches on the drop.
+        (activityBinding?.bottomNav as? InkBottomNavigationView)?.passThrough = hopperDropTouch
+        binding.categoryHopperFrame.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.viewTreeObserver.addOnPreDrawListener(hopperPreDraw)
+                }
+                override fun onViewDetachedFromWindow(v: View) {
+                    v.viewTreeObserver.removeOnPreDrawListener(hopperPreDraw)
+                }
+            },
+        )
+        if (binding.categoryHopperFrame.isAttachedToWindow) {
+            binding.categoryHopperFrame.viewTreeObserver.addOnPreDrawListener(hopperPreDraw)
+        }
+        // Drawn above the filter sheet, so the pill and its neck lie on the sheet's ink when it is
+        // out, and below the hopper, which keeps its buttons on top. Drawn above by its Z, not by
+        // its place among the children: the sheet's drag helper takes the topmost child under the
+        // finger by child order and bounds alone, so a full-size ink view placed after the sheet
+        // was the child it found, and the open sheet could not be swiped down at all.
+        val hopperFrame = binding.categoryHopperFrame
+        binding.libraryLayout.removeView(hopperFrame)
+        val sheetRoot = binding.filterBottomSheet.root
+        binding.libraryLayout.addView(
+            goo,
+            binding.libraryLayout.indexOfChild(sheetRoot),
+            androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        binding.libraryLayout.addView(hopperFrame)
+        // Above the sheet (flat in Sumi, 7dp in the stock layout); the hopper takes the same Z and,
+        // later among the children, still draws over the ink. No outline, so neither casts a shadow.
+        val inkZ = INK_GOO_Z_DP.dpToPx.toFloat()
+        goo.outlineProvider = null
+        goo.translationZ = inkZ
+        hopperFrame.translationZ = inkZ
+        hopper.root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) applyHopperFold(hopperFold)
+        }
+        hopper.root.setOnClickListener { if (hopperFolded) unfoldInkHopper() }
+        // Kept in from the bar's ends: at the stock 20dp the open pill's end stood over the bar's
+        // rounded corner, so its foot ran past the bar's edge into the cards.
+        hopper.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            marginStart = INK_HOPPER_SIDE_DP.dpToPx
+            marginEnd = INK_HOPPER_SIDE_DP.dpToPx
+        }
+        inkFoldEnabled = true
+        applyHopperFold(1f)
+    }
+
+    /**
+     * Sumi: at rest the category pill is folded into a drop of ink standing on the bottom bar,
+     * so it never covers the cards. A tap wells it up out of the drop and spreads it back into
+     * the pill, the same motion as the pill's rise; a fling down, or scrolling the list, folds it
+     * back toward its own end ("cantinho"). Open, it may lie over the cards.
+     *
+     * The fold is drawn by the card's own scale and translation, so its touch area is the drop's,
+     * and [InkGooView] draws the ink from the card's bounds, with its neck to the bar.
+     */
+    private var inkFoldEnabled = false
+    private var hopperFold = 1f
+    var hopperFolded = true
+        private set
+    private var foldAnimator: android.animation.ValueAnimator? = null
+
+    /** Which way the fold is going, since closing has a shape of its own and not opening run back. */
+    private var hopperFolding = false
+
+    /** 1 while the pill is the red drop, 0 once it has spread into the paper pill. */
+    private var hopperAccent = 1f
+
+    fun unfoldInkHopper() = animateHopperFold(false)
+
+    fun foldInkHopper() = animateHopperFold(true)
+
+    private fun animateHopperFold(fold: Boolean) {
+        if (!inkFoldEnabled || !isBindingInitialized || hopperFolded == fold) return
+        hopperFolded = fold
+        // Turned around halfway, it runs the same shape back, so it never jumps between the two.
+        if (hopperFold <= 0f || hopperFold >= 1f) hopperFolding = fold
+        foldAnimator?.cancel()
+        val to = if (fold) 1f else 0f
+        foldAnimator = android.animation.ValueAnimator.ofFloat(hopperFold, to).apply {
+            // Linear: the eases live in the two phases of the shape, as in the pill's rise.
+            interpolator = android.view.animation.LinearInterpolator()
+            duration = ((if (fold) HOPPER_FOLD_MS else HOPPER_UNFOLD_MS) * abs(to - hopperFold)).toLong()
+            addUpdateListener { applyHopperFold(it.animatedValue as Float) }
+            start()
+        }
+        updateHopperFoldAccessibility()
+        syncInkDropVisibility()
+    }
+
+    private fun updateHopperFoldAccessibility() {
+        val hopper = binding.roundedCategoryHopper
+        hopper.categoryHopperLayout.importantForAccessibility = if (hopperFolded) {
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        } else {
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
+        hopper.root.contentDescription = if (hopperFolded) {
+            hopper.root.context.getString(MR.strings.categories)
+        } else {
+            null
+        }
+    }
+
+    /**
+     * [fold] 0 is the open pill, 1 the drop on the bar.
+     *
+     * Opening is the pill's own rise: the drop wells up to the pill's height, then spreads into
+     * it. Closing is not that run backwards, which stood still for a fifth of a second before
+     * anything moved: it draws in sideways at once, and only then settles down into the drop.
+     * The arrows are kept at their own size, the ink uncovering them as it spreads.
+     */
+    fun applyHopperFold(fold: Float) {
+        if (!inkFoldEnabled || !isBindingInitialized) return
+        hopperFold = fold.coerceIn(0f, 1f)
+        val card = binding.roundedCategoryHopper.root
+        val content = binding.roundedCategoryHopper.categoryHopperLayout
+        val w0 = card.width.toFloat()
+        val h0 = card.height.toFloat()
+        if (w0 <= 0f || h0 <= 0f) return
+        val drop = min(HOPPER_DROP_DP.dpToPx.toFloat(), h0)
+        // Counted from the stock 20dp margin, so the drop keeps its place on the bar.
+        val inset = (HOPPER_DROP_INSET_DP - (INK_HOPPER_SIDE_DP - 20)).dpToPx.toFloat()
+        // The drop stands toward the pill's own end, under its first arrow at the left, its last
+        // at the right, in the middle when the pill is centred.
+        val dropX = when (hopperGravity) {
+            0 -> min(w0 / 2f, h0 / 2f + inset)
+            2 -> max(w0 / 2f, w0 - h0 / 2f - inset)
+            else -> w0 / 2f
+        }
+        val f = InkFold.frame(
+            hopperFold,
+            hopperFolding,
+            w0,
+            h0,
+            drop,
+            dropX,
+            HOPPER_DROP_EXTRA_SINK_DP.dpToPx.toFloat(),
+            foldFrame,
+        )
+        hopperAccent = f.accent
+        card.pivotX = 0f
+        card.pivotY = 0f
+        card.scaleX = f.w / w0
+        card.scaleY = f.h / h0
+        card.translationX = f.cx - f.w / 2f
+        // The bottom stays put, sunk in the bar, so the drop stands in it and never leaves it.
+        card.translationY = f.drop
+        // Held at their own size: scaled back by the card's own scale, so they are neither
+        // squeezed nor sliding, and uncovered from the middle out by the spreading ink.
+        content.alpha = f.shown
+        content.pivotX = content.width / 2f
+        content.pivotY = content.height / 2f
+        content.scaleX = 1f / card.scaleX
+        content.scaleY = 1f / card.scaleY
+        // Clipped by the ink's own shape: the stadium InkGooView draws, in the content's own
+        // coordinates (its net scale is 1, so the radius carries over as it is). A rectangle
+        // here showed the arrows' square cut on the round ink.
+        val px = content.pivotX
+        val py = content.pivotY
+        foldClip.set(
+            px - (px + content.left) * card.scaleX,
+            py - (py + content.top) * card.scaleY,
+            px + (w0 - content.left - px) * card.scaleX,
+            py + (h0 - content.top - py) * card.scaleY,
+        )
+        foldClipRadius = f.radius
+        if (content.outlineProvider !== foldOutline) content.outlineProvider = foldOutline
+        content.clipToOutline = hopperFold > 0f
+        content.clipBounds = null
+        content.invalidateOutline()
+        inkGoo?.invalidate()
+        // At rest, open or folded, the list's end clears whichever shape stands over the bar.
+        if (hopperFold == 0f || hopperFold == 1f) card.post { updateRecyclerBottom() }
+    }
+
+    /**
+     * The list's bottom padding: the bar, plus room for what floats above it. It was a fixed
+     * 50dp, lower than the open category pill, which then covered the last row's titles and
+     * buttons at the end of the list. With the pill shown, the end of the list stops 8dp above
+     * its top (the pill or the drop, whichever stands now), and never less than 50dp.
+     */
+    private fun updateRecyclerBottom() {
+        if (!isBindingInitialized) return
+        val recycler = binding.libraryGridRecycler.recycler
+        val bottomNav = if (isSubClass) null else activityBinding?.bottomNav
+        val barHeight = bottomNav?.height ?: 0
+        var above = 50.dpToPx
+        val card = binding.roundedCategoryHopper.root
+        val pillShown = binding.categoryHopperFrame.isVisible && card.isVisible && card.isLaidOut
+        if (bottomNav != null && pillShown) {
+            card.getLocationOnScreen(hopperDropLoc)
+            val barLoc = IntArray(2)
+            bottomNav.getLocationOnScreen(barLoc)
+            // The card is scaled from its top-left corner, so its location is its drawn top.
+            above = max(above, barLoc[1] - hopperDropLoc[1] + 8.dpToPx)
+        }
+        val bottom = above + barHeight
+        if (recycler.paddingBottom != bottom) recycler.updatePaddingRelative(bottom = bottom)
+    }
+
+    private val hopperDropLoc = IntArray(2)
+    private val hopperDropTouch: (Float, Float) -> Boolean = { x, y -> touchOnHopperDrop(x, y) }
+
+    /** Whether a touch at these screen coordinates lands on the category pill or its drop. */
+    private fun touchOnHopperDrop(rawX: Float, rawY: Float): Boolean {
+        if (!isBindingInitialized || !binding.categoryHopperFrame.isShown) return false
+        val card = binding.roundedCategoryHopper.root
+        if (!card.isShown || card.alpha <= 0f || binding.categoryHopperFrame.alpha <= 0f) return false
+        card.getLocationOnScreen(hopperDropLoc)
+        val slop = 4.dpToPx
+        val left = hopperDropLoc[0] - slop
+        val top = hopperDropLoc[1] - slop
+        return rawX >= left && rawX <= hopperDropLoc[0] + card.width * card.scaleX + slop &&
+            rawY >= top && rawY <= hopperDropLoc[1] + card.height * card.scaleY + slop
+    }
+
+    private val foldFrame = InkFoldFrame()
+    private val foldClip = android.graphics.RectF()
+    private var foldClipRadius = 0f
+    private val foldOutline = object : android.view.ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: android.graphics.Outline) {
+            // setRoundRect clips on every Android version (a path only from 13 on).
+            outline.setRoundRect(
+                foldClip.left.roundToInt(),
+                foldClip.top.roundToInt(),
+                foldClip.right.roundToInt(),
+                foldClip.bottom.roundToInt(),
+                foldClipRadius,
+            )
+        }
+    }
+
+    /**
+     * Sumi: with the filter sheet out the folded drop has nothing to stand on (its bar is under
+     * the sheet), and over the covers it read as an empty bubble: it fades away until the sheet
+     * is back. An open pill stays and rides on the sheet's ink.
+     */
+    private fun syncInkDropVisibility() {
+        if (!inkFoldEnabled || !isBindingInitialized) return
+        val card = binding.roundedCategoryHopper.root
+        val show = !(hopperFolded && hopperSheetOut)
+        val target = if (show) 1f else 0f
+        if (inkDropTarget == target) return
+        val settled = inkDropTarget == null && card.alpha == target && card.isVisible == show
+        inkDropTarget = target
+        if (settled) return
+        if (show) card.isVisible = true
+        card.animate().cancel()
+        card.animate()
+            .alpha(target)
+            .setDuration(160)
+            .setUpdateListener { inkGoo?.invalidate() }
+            .withEndAction {
+                if (!show) card.isInvisible = true
+                inkGoo?.invalidate()
+            }
+            .start()
+    }
+
+    private var inkDropTarget: Float? = null
+
     @SuppressLint("RtlHardcoded", "ClickableViewAccessibility")
     private fun setUpHopper() {
         binding.categoryHopperFrame.isVisible = false
+        if (binding.root.context.isInkStyle()) styleInkHopper()
         binding.roundedCategoryHopper.downCategory.setOnClickListener {
             jumpToNextCategory(true)
         }
@@ -799,7 +1265,9 @@ open class LibraryController(
         }
 
         val gravityPref = if (!hasMovedHopper) {
-            Random.nextInt(0..2)
+            // Sumi: the drop stands at the right end, by the thumb, until it is moved: a random
+            // end put it somewhere else on every visit.
+            if (binding.root.context.isInkStyle()) 2 else Random.nextInt(0..2)
         } else {
             preferences.hopperGravity().get()
         }
@@ -819,6 +1287,17 @@ open class LibraryController(
                 it.setOnTouchListener { _, event ->
                     if (event?.action == MotionEvent.ACTION_DOWN) {
                         animatorSet?.end()
+                    }
+                    if (hopperFolded && inkFoldEnabled && event != null) {
+                        // Folded, the drop only opens: the arrows under it take nothing.
+                        val flung = gestureDetector.onTouchEvent(event)
+                        if (event.action == MotionEvent.ACTION_UP && !flung) {
+                            binding.categoryHopperFrame.animate().setDuration(150L).translationX(0f).start()
+                            if (binding.categoryHopperFrame.translationX.let { x -> abs(x) < 8.dpToPx }) {
+                                unfoldInkHopper()
+                            }
+                        }
+                        return@setOnTouchListener true
                     }
                     if (event?.action == MotionEvent.ACTION_UP) {
                         val result = gestureDetector.onTouchEvent(event)
@@ -853,10 +1332,19 @@ open class LibraryController(
         val view = view ?: return
         val insets = windowInsets ?: view.rootWindowInsetsCompat
         val bottomNav = if (isSubClass) null else activityBinding?.bottomNav
-        val listOfYs = mutableListOf(
-            binding.filterBottomSheet.filterBottomSheet.y,
-            bottomNav?.y ?: binding.filterBottomSheet.filterBottomSheet.y,
-        )
+        // Sumi: the pill's rest comes from the bar alone. The sheet's own y can't be trusted for
+        // it: on the first frame after a tap the sheet is already at its peek while its state
+        // still says hidden, and a rest taken then sat the pill a pill's height above the sheet,
+        // about 17dp low, for one frame. The ink edge below is what lifts it with the sheet.
+        val restFromBarOnly = bottomNav != null && view.context.isInkStyle()
+        val listOfYs = if (restFromBarOnly) {
+            mutableListOf(bottomNav!!.y)
+        } else {
+            mutableListOf(
+                binding.filterBottomSheet.filterBottomSheet.y,
+                bottomNav?.y ?: binding.filterBottomSheet.filterBottomSheet.y,
+            )
+        }
         val insetBottom = insets?.getInsets(systemBars())?.bottom ?: 0
         if (!preferences.autohideHopper().get() || bottomNav == null) {
             listOfYs.add(view.height - (insetBottom).toFloat())
@@ -865,10 +1353,46 @@ open class LibraryController(
             val insetKey = insets.getInsets(ime() or systemBars()).bottom
             listOfYs.add(view.height - (insetKey).toFloat())
         }
-        binding.categoryHopperFrame.y = -binding.categoryHopperFrame.height +
-            (listOfYs.minOrNull() ?: binding.filterBottomSheet.filterBottomSheet.y) +
+        // Sumi: with the sheet out of the bar, the category pill rides on its ink, whole, a
+        // little above it, so its neck joins it to the sheet.
+        // It only ever goes up with the ink: until the ink passes it, it stays where it was, so it
+        // never drops for a frame when the sheet starts.
+        val lowestY = listOfYs.minOrNull() ?: binding.filterBottomSheet.filterBottomSheet.y
+        // Sumi: the bar's pill is drawn inset from the bar's top; the category pill sinks a little
+        // into it, so the two are one piece of ink: a gap left a strip of the cards' titles
+        // between them, cut through by the neck.
+        val navPill = bottomNav?.background as? InkNavPill
+        val inkRest = if (navPill != null && lowestY == bottomNav?.y) {
+            (navPill.pillTop + INK_HOPPER_SINK_DP.dpToPx).toFloat()
+        } else {
+            0f
+        }
+        val restY = -binding.categoryHopperFrame.height +
+            lowestY +
+            inkRest +
             hopperOffset +
             binding.libraryGridRecycler.recycler.translationY
+        val sheet = binding.filterBottomSheet.filterBottomSheet
+        val inkSurface = sheet.inkSurface()
+        // The pill only ever rises from where it rests. Its rest is taken while the sheet is fully
+        // in the bar; from the moment the sheet starts out (settling included) it is frozen, so
+        // the sheet's own settle, or an ink edge still under the bar, can never pull it down.
+        val behavior = sheet.sheetBehavior
+        val sheetIn = behavior.isHidden() && behavior?.state != BottomSheetBehavior.STATE_SETTLING
+        val ink = sheet.context.isInkStyle() && !isSubClass
+        if (!ink || (sheetIn && inkSurface == null)) hopperRestWhileSheetOut = restY
+        val base = if (ink) hopperRestWhileSheetOut ?: restY else restY
+        binding.categoryHopperFrame.y = if (inkSurface != null) {
+            // Sunk into the sheet's ink as into the bar, so the pill does not jump when the
+            // sheet's ink takes over from the bar.
+            min(base, inkSurface.top - binding.categoryHopperFrame.height + INK_HOPPER_SINK_DP.dpToPx)
+        } else {
+            base
+        }
+        hopperSheetOut = ink && !sheetIn
+        syncInkDropVisibility()
+        if (!hopperSheetOut) hopperShownWhileSheetIn = binding.categoryHopperFrame.y
+        clampHopperWhileSheetOut()
         if (view.height - insetBottom < binding.categoryHopperFrame.y) {
             binding.jumperCategoryText.translationY =
                 -(binding.categoryHopperFrame.y - (view.height - insetBottom)) +
@@ -876,6 +1400,27 @@ open class LibraryController(
         } else {
             binding.jumperCategoryText.translationY = binding.libraryGridRecycler.recycler.translationY
         }
+    }
+
+    /**
+     * Sumi: the pill only ever rises while the filter sheet is out. Holding its rest value in
+     * [updateHopperY] was not enough: on the sheet's first frame it still showed about 10dp lower
+     * and came back on the next. So the rule is kept on what is drawn: before every frame, while
+     * the sheet is out, the pill is never lower than where it stood when the sheet started out,
+     * whatever moved it.
+     */
+    private var hopperSheetOut = false
+    private var hopperShownWhileSheetIn = Float.NaN
+
+    private fun clampHopperWhileSheetOut() {
+        if (!hopperSheetOut || hopperShownWhileSheetIn.isNaN()) return
+        val frame = binding.categoryHopperFrame
+        if (frame.y > hopperShownWhileSheetIn + 0.5f) frame.y = hopperShownWhileSheetIn
+    }
+
+    private val hopperPreDraw = ViewTreeObserver.OnPreDrawListener {
+        if (isBindingInitialized) clampHopperWhileSheetOut()
+        true
     }
 
     fun resetHopperY() {
@@ -1000,8 +1545,12 @@ open class LibraryController(
                 updatePaddingRelative(
                     bottom = 50.dpToPx + (bottomNav?.height ?: 0),
                 )
+                updateRecyclerBottom()
             }
             useStaggered(preferences, uiPreferences)
+            // Design A: the covers stand 16dp from the edges (10dp here plus their own 6dp), in line with the
+            // search field and the header; at 5dp they stood at 11dp.
+            val gridInset = if (context.isInkStyle()) 10 else 5
             if (libraryLayout == LibraryItem.LAYOUT_LIST) {
                 spanCount = 1
                 updatePaddingRelative(
@@ -1011,15 +1560,17 @@ open class LibraryController(
             } else {
                 setGridSize(preferences)
                 updatePaddingRelative(
-                    start = 5.dpToPx,
-                    end = 5.dpToPx,
+                    start = gridInset.dpToPx,
+                    end = gridInset.dpToPx,
                 )
             }
+            if (!isSubClass) inkHeaderItem.listInsetDp = if (libraryLayout == LibraryItem.LAYOUT_LIST) 0 else gridInset
             (manager as? GridLayoutManager)?.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int): Int {
                     if (libraryLayout == LibraryItem.LAYOUT_LIST) return managerSpanCount
                     val item = this@LibraryController.mAdapter?.getItem(position)
-                    return if (item is LibraryHeaderItem || item is SearchGlobalItem || item is LibraryPlaceholderItem) {
+                    return if (item is LibraryHeaderItem || item is SearchGlobalItem || item is LibraryPlaceholderItem ||
+                        item is LibraryInkHeaderItem) {
                         managerSpanCount
                     } else {
                         1
@@ -1091,6 +1642,14 @@ open class LibraryController(
         changeType: ControllerChangeType,
     ) {
         super.onChangeEnded(changeHandler, changeType)
+        if (changeType.isEnter && inkGoo != null) {
+            foldAnimator?.cancel()
+            hopperFolded = true
+            hopperFolding = true
+            applyHopperFold(1f)
+            updateHopperFoldAccessibility()
+            inkGoo?.rise()
+        }
         if (isPoppingIn) {
             isPoppingIn = false
             tempItems?.let { onNextLibraryUpdate(it) }
@@ -1113,6 +1672,13 @@ open class LibraryController(
     }
 
     override fun onDestroyView(view: View) {
+        inkGoo = null
+        (activityBinding?.bottomNav as? InkBottomNavigationView)?.let { bar ->
+            if (bar.passThrough == hopperDropTouch) bar.passThrough = null
+        }
+        foldAnimator?.cancel()
+        foldAnimator = null
+        inkFoldEnabled = false
         destroyActionModeIfNeeded()
         if (isBindingInitialized) {
             binding.libraryGridRecycler.recycler.removeOnScrollListener(scrollListener)
@@ -1175,6 +1741,7 @@ open class LibraryController(
             )
         }
         adapter.setItems(mangaMap)
+        updateInkHeader(mangaMap)
         if (binding.libraryGridRecycler.recycler.translationX != 0f) {
             val time = binding.root.resources.getInteger(
                 AR.integer.config_shortAnimTime,
@@ -1242,6 +1809,10 @@ open class LibraryController(
         }
 
         binding.categoryHopperFrame.isVisible = !singleCategory && !preferences.hideHopper().get()
+        if (binding.root.context.isInkStyle() && binding.filterBottomSheet.filterBottomSheet.sheetBehavior.isHidden()) {
+            // The list's bottom room counts the category pill, which may have just come or gone.
+            binding.categoryHopperFrame.post { binding.filterBottomSheet.filterBottomSheet.updateRootPadding(-1f) }
+        }
         adapter.isLongPressDragEnabled = canDrag()
         binding.categoryRecycler.setCategories(
             presenter.categories,
@@ -1478,11 +2049,13 @@ open class LibraryController(
         showAllCategoriesView?.isSelected = presenter.forceShowAllCategories
         if (this.query.isNotBlank()) {
             searchItem.string = this.query
-            if (adapter.scrollableHeaders.isEmpty() && !isSubClass) {
+            inkHeader?.let { adapter.removeScrollableHeader(it) }
+            if (!adapter.scrollableHeaders.contains(searchItem) && !isSubClass) {
                 adapter.addScrollableHeader(searchItem)
             }
-        } else if (this.query.isBlank() && adapter.scrollableHeaders.isNotEmpty()) {
-            adapter.removeAllScrollableHeaders()
+        } else if (this.query.isBlank()) {
+            if (adapter.scrollableHeaders.contains(searchItem)) adapter.removeScrollableHeader(searchItem)
+            showInkHeader()
         }
         adapter.setFilter(query)
         if (presenter.currentLibraryItems.isEmpty()) return true

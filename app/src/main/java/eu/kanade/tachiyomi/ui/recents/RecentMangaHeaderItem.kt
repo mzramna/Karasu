@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.ui.recents
 
+import eu.kanade.tachiyomi.util.system.dpToPx
+import android.view.ViewGroup
+import androidx.core.view.updateLayoutParams
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import eu.davidea.flexibleadapter.FlexibleAdapter
@@ -64,6 +68,14 @@ class RecentMangaHeaderItem(val recentsType: Int) :
     ) {
 
         private val binding = RecentsHeaderItemBinding.bind(view)
+
+        init {
+            // Sumi: section titles start 16dp in, as the search field, the tabs and the journal's
+            // dots do; at 20dp they were the third margin on the same screen.
+            if (view.context.isInkStyle()) {
+                binding.title.updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = 16.dpToPx }
+            }
+        }
 
         fun bind(recentsType: Int) {
             binding.title.setText(

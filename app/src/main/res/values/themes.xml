@@ -56,6 +56,20 @@
         <item name="materialButtonStyle">@style/Widget.Tachiyomi.Button.Primary</item>
         <item name="navigationRailStyle">@style/Widget.Tachiyomi.NavigationRail</item>
         <item name="elevationOverlayEnabled">false</item>
+        <item name="karasuInkStyle">false</item>
+        <item name="textAppearanceKarasuTitleLarge">@style/TextAppearance.Material3.TitleLarge</item>
+        <item name="textAppearanceKarasuTitleMedium">@style/TextAppearance.Material3.TitleMedium</item>
+        <item name="textAppearanceKarasuTitleSmall">@style/TextAppearance.Material3.TitleSmall</item>
+        <item name="textAppearanceKarasuSectionSmall">@style/TextAppearance.Material3.BodySmall</item>
+        <item name="textAppearanceKarasuSectionLabel">@style/TextAppearance.Material3.LabelLarge</item>
+        <item name="karasuChipShapeAppearance">@style/ShapeAppearance.Material3.Corner.Small</item>
+        <item name="karasuHairlineWidth">0dp</item>
+        <item name="karasuSheetRadius">@dimen/rounded_radius</item>
+        <item name="karasuRowCardColor">?attr/background</item>
+        <item name="karasuRowCardRadius">0dp</item>
+        <item name="karasuRowCardInset">0dp</item>
+        <item name="karasuRowCardGap">0dp</item>
+        <item name="karasuSheetCardElevation">4dp</item>
 
         <!-- Handles RTL Text -->
         <item name="android:textAlignment">gravity</item>
@@ -89,6 +103,16 @@
         <item name="colorPrimaryVariant">@color/md_black_1000</item>
         <item name="background">@color/md_black_1000</item>
         <item name="readerBackground">@color/md_black_1000</item>
+    </style>
+
+    <!-- Sumi on pure black: the page goes black, but cards, sheets, menus and the ink pills keep
+         their raised paper, or they would vanish into the page. -->
+    <style name="ThemeOverlay.Tachiyomi.Amoled.Sumi" parent="">
+        <item name="colorSurface">@color/md_black_1000</item>
+        <item name="background">@color/md_black_1000</item>
+        <item name="readerBackground">@color/md_black_1000</item>
+        <item name="android:colorBackground">@color/md_black_1000</item>
+        <item name="android:windowBackground">@color/md_black_1000</item>
     </style>
 
     <style name="Theme.Tachiyomi.FlatLime">
@@ -247,6 +271,110 @@
         <item name="actionBarTintColor">@color/dracula_on_surface</item>
         <item name="elevationOverlayColor">@color/dracula_elevation_overlay</item>
     </style>
+    <!--== Sumi / Washi ==-->
+    <!-- Washi (light) and Sumi (dark): the colour palette of ink on paper with a shu-red seal
+         accent. Since round 17 this style holds colours only; the ink look itself (Mincho faces,
+         ink shapes, sheets, menus, pills) is ThemeOverlay.Karasu.Ink, which goes on top of any
+         colour theme while Settings > Appearance > New look is on. See docs/design/sumi.md. -->
+    <style name="Theme.Tachiyomi.Sumi">
+        <!-- Washi/Sumi outlines are hairlines; a switch that is off needs a stronger ring, in
+             the old look too (round 18). -->
+        <item name="materialSwitchStyle">@style/Widget.Karasu.MaterialSwitch</item>
+        <item name="karasuSwitchOutline">@color/ink_switch_outline</item>
+        <item name="colorPrimary">@color/sumi_primary</item>
+        <item name="colorPrimaryInverse">@color/sumi_primary_inverse</item>
+        <item name="colorPrimaryVariant">@color/sumi_primary_variant</item>
+        <item name="colorOnPrimary">@color/sumi_on_primary</item>
+        <item name="colorPrimaryContainer">@color/sumi_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/sumi_on_primary_container</item>
+        <item name="colorSecondary">@color/sumi_secondary</item>
+        <item name="colorOnSecondary">@color/sumi_on_secondary</item>
+        <item name="colorSecondaryVariant">@color/sumi_secondary_variant</item>
+        <item name="colorSecondaryContainer">@color/sumi_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/sumi_on_secondary_container</item>
+        <item name="colorTertiary">@color/sumi_tertiary</item>
+        <item name="colorOnTertiary">@color/sumi_on_tertiary</item>
+        <item name="colorControlHighlight">@color/sumi_highlight</item>
+        <item name="tabBarIconColor">@color/sumi_tab_bar_icon</item>
+        <item name="tabBarIconInactive">@color/sumi_tab_bar_inactive</item>
+        <item name="background">@color/sumi_background</item>
+        <item name="colorOnBackground">@color/sumi_on_background</item>
+        <item name="colorSurface">@color/sumi_surface</item>
+        <item name="colorOnSurface">@color/sumi_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/sumi_on_surface_variant</item>
+        <item name="colorOutline">@color/sumi_outline</item>
+        <item name="colorOutlineVariant">@color/sumi_outline_variant</item>
+        <item name="actionBarTintColor">@color/sumi_on_surface</item>
+        <item name="readerBackground">@color/sumi_reader_background</item>
+        <item name="elevationOverlayColor">@color/sumi_primary</item>
+    </style>
+
+    <!--== The new look (ink) ==-->
+    <!-- Design A, the ink look: Mincho display faces, pills, raised paper cards with a hairline,
+         24dp sheets, ink menus and the bottom bar, the liquid ink animations (karasuInkStyle).
+         It holds no palette of its own: every colour comes from the colour theme under it
+         through ?attr references, so it works on Washi/Sumi and on every old colour theme.
+         ThemeUtil.applyKarasuLook puts it on top of the chosen colour theme while
+         Settings > Appearance > New look is on; with it off the app keeps the old Material look. -->
+    <style name="ThemeOverlay.Karasu.Ink" parent="">
+        <item name="materialSwitchStyle">@style/Widget.Karasu.MaterialSwitch</item>
+        <item name="karasuSwitchOutline">@color/ink_switch_outline</item>
+        <item name="textAppearanceDisplayLarge">@style/TextAppearance.Karasu.Sumi.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/TextAppearance.Karasu.Sumi.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/TextAppearance.Karasu.Sumi.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/TextAppearance.Karasu.Sumi.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.Karasu.Sumi.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Karasu.Sumi.HeadlineSmall</item>
+        <item name="materialAlertDialogTheme">@style/Theme.Widget.Karasu.AlertDialog.Sumi</item>
+        <!-- Date pickers: the same raised paper and corners as the dialogs. -->
+        <item name="materialCalendarTheme">@style/ThemeOverlay.Karasu.Sumi.MaterialCalendar</item>
+        <item name="materialCalendarFullscreenTheme">@style/ThemeOverlay.Karasu.Sumi.MaterialCalendar.Fullscreen</item>
+        <item name="karasuDisplayFont">@font/shippori_mincho_extrabold</item>
+        <item name="karasuTitleFont">@font/shippori_mincho_semibold</item>
+        <item name="karasuInkStyle">true</item>
+        <item name="popupMenuStyle">@style/Widget.Karasu.Sumi.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.Karasu.Sumi.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.Karasu.Sumi.PopupMenu.Overflow</item>
+        <item name="bottomNavigationStyle">@style/Widget.Karasu.Sumi.BottomNavigationView</item>
+        <item name="preferenceTheme">@style/Tachiyomi.PreferenceTheme.Sumi</item>
+        <!-- Primary text is the theme's own ink (colorOnBackground), not Material's violet grey. -->
+        <item name="android:textColorPrimary">@color/sumi_text_color_primary</item>
+        <item name="textAppearanceKarasuTitleLarge">@style/TextAppearance.Karasu.Sumi.TitleLarge</item>
+        <item name="textAppearanceKarasuTitleMedium">@style/TextAppearance.Karasu.Sumi.TitleMedium</item>
+        <item name="textAppearanceKarasuTitleSmall">@style/TextAppearance.Karasu.Sumi.TitleSmall</item>
+        <!-- Sheets, menus and popups sit one step above the ink background. -->
+        <item name="colorBackgroundFloating">?attr/colorPrimaryVariant</item>
+        <item name="textAppearanceKarasuSectionSmall">@style/TextAppearance.Karasu.Sumi.TitleSmall</item>
+        <item name="textAppearanceKarasuSectionLabel">@style/TextAppearance.Karasu.Sumi.TitleSmall</item>
+        <item name="karasuChipShapeAppearance">@style/ShapeAppearance.Karasu.Sumi.Pill</item>
+        <item name="chipStyle">@style/Widget.Karasu.Sumi.Chip</item>
+        <item name="karasuHairlineWidth">1dp</item>
+        <!-- Design A: sheets round to 24dp, cards are raised paper with a hairline edge. -->
+        <item name="karasuSheetRadius">24dp</item>
+        <item name="karasuRowCardColor">?attr/colorPrimaryVariant</item>
+        <item name="karasuRowCardRadius">14dp</item>
+        <item name="karasuRowCardInset">16dp</item>
+        <item name="karasuRowCardGap">6dp</item>
+        <item name="karasuSheetCardElevation">0dp</item>
+        <item name="bottomSheetDialogTheme">@style/BottomSheetDialogTheme.Sumi</item>
+        <item name="materialCardViewOutlinedStyle">@style/Widget.Karasu.Sumi.CardView.Outlined</item>
+        <item name="materialCardViewFilledStyle">@style/Widget.Karasu.Sumi.CardView.Filled</item>
+        <item name="materialCardViewElevatedStyle">@style/Widget.Karasu.Sumi.CardView.Elevated</item>
+        <!-- Snackbars and tooltips: paper on ink in the dark, ink on paper in the light. -->
+        <item name="colorSurfaceInverse">?attr/colorOnBackground</item>
+        <item name="colorOnSurfaceInverse">?attr/background</item>
+    </style>
+
+    <!-- Washi/Sumi tune their own hairlines and secondary text. The other colour themes never set
+         them and would fall back to Material's baseline violet greys, which read as a stray tint
+         on green, red or orange themes. Under the new look they get neutral ink instead: black
+         (light) or white (dark) at a set strength, so they sit on any paper. -->
+    <style name="ThemeOverlay.Karasu.Ink.Neutrals" parent="">
+        <item name="colorOutline">@color/ink_neutral_outline</item>
+        <item name="colorOutlineVariant">@color/ink_neutral_outline_variant</item>
+        <item name="colorOnSurfaceVariant">@color/ink_neutral_on_surface_variant</item>
+    </style>
+
     <style name="Theme.Tachiyomi.Monet"/>
 
     <!--===============-->
@@ -269,5 +397,14 @@
         <item name="android:statusBarColor">?colorPrimaryVariant</item>
         <item name="windowActionBar">true</item>
         <item name="windowNoTitle">false</item>
+    </style>
+
+    <!-- A Material switch whose "off" ring and thumb use a readable outline (3:1 and up) instead
+         of the theme's hairline colour. Only the switch sees this colorOutline. -->
+    <style name="Widget.Karasu.MaterialSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="materialThemeOverlay">@style/ThemeOverlay.Karasu.SwitchOutline</item>
+    </style>
+    <style name="ThemeOverlay.Karasu.SwitchOutline" parent="">
+        <item name="colorOutline">?attr/karasuSwitchOutline</item>
     </style>
 </resources>

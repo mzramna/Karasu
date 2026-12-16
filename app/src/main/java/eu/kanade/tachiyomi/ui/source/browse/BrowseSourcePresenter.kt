@@ -22,6 +22,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
+import eu.kanade.tachiyomi.ui.source.SourceStatusChecker
 import eu.kanade.tachiyomi.ui.source.filter.CheckboxItem
 import eu.kanade.tachiyomi.ui.source.filter.CheckboxSectionItem
 import eu.kanade.tachiyomi.ui.source.filter.GroupItem
@@ -38,6 +39,7 @@ import eu.kanade.tachiyomi.ui.source.filter.TriStateSectionItem
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchNonCancellableIO
 import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.catch
@@ -245,8 +247,13 @@ open class BrowseSourcePresenter(
         nextPageJob?.cancel()
         nextPageJob = presenterScope.launchIO {
             try {
+                val start = System.currentTimeMillis()
                 pager.requestNextPage()
+                SourceStatusChecker.report(source.id, null, System.currentTimeMillis() - start)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                // The dot on Navegar's tile follows what really happened here.
+                SourceStatusChecker.report(source.id, e)
                 withUIContext { view?.onAddPageError(e) }
             }
         }
@@ -334,8 +341,8 @@ open class BrowseSourcePresenter(
      */
     private suspend fun getMangaDetails(manga: Manga): Manga {
         try {
-            val networkManga = source.getMangaDetails(manga.copy())
-            manga.copyFrom(networkManga)
+            val update = source.getMangaUpdate(manga.copy(), listOf(), fetchDetails = true, fetchChapters = false)
+            manga.copyFrom(update.manga)
             manga.initialized = true
             updateManga.await(manga.toMangaUpdate())
         } catch (e: Exception) {

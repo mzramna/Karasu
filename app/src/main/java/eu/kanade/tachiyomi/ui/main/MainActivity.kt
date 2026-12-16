@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.main
 
+import eu.kanade.tachiyomi.util.view.inkOverflowMenus
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -37,6 +38,7 @@ import androidx.appcompat.view.menu.MenuItemImpl
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.animation.doOnEnd
+import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
@@ -87,14 +89,20 @@ import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.base.controller.BaseLegacyController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
 import eu.kanade.tachiyomi.ui.library.LibraryController
+import eu.kanade.tachiyomi.util.view.inkNavPill
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import com.bluelinelabs.conductor.RouterTransaction
 import eu.kanade.tachiyomi.ui.library.broken.BrokenSourcesController
+import eu.kanade.tachiyomi.ui.library.errors.UpdateErrorsController
 import eu.kanade.tachiyomi.ui.library.calendar.ReleaseCalendarController
 import eu.kanade.tachiyomi.ui.library.compose.LibraryComposeController
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationListController
 import eu.kanade.tachiyomi.ui.migration.manga.process.MigrationProcedureConfig
+import eu.kanade.tachiyomi.ui.bookmarks.PageBookmarksController
 import eu.kanade.tachiyomi.ui.more.AboutController
 import eu.kanade.tachiyomi.ui.more.OverflowDialog
+import eu.kanade.tachiyomi.ui.more.SyncRemovalsDialog
 import eu.kanade.tachiyomi.ui.more.stats.StatsController
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.recents.RecentsController
@@ -141,6 +149,7 @@ import eu.kanade.tachiyomi.util.view.setMessage
 import eu.kanade.tachiyomi.util.view.setTitle
 import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.withFadeInTransaction
+import eu.kanade.tachiyomi.ui.base.controller.InkTabChangeHandler
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlin.collections.set
 import kotlin.math.abs
@@ -150,6 +159,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import karasu.domain.sync.RemovalConfirmation
+import karasu.domain.sync.SyncServers
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -269,6 +280,27 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     }
 
+    private var syncRemovalsDialog: androidx.appcompat.app.AlertDialog? = null
+
+    /**
+     * Shows the question about the removals a sync found, whenever there is a list nobody has answered and the app is on
+     * screen: right after a manual sync, or when the app is opened from the notification.
+     */
+    private fun askAboutSyncRemovals() {
+        for (server in Injekt.get<SyncServers>().all()) {
+            val state = server.settings.state
+            val confirmation = RemovalConfirmation(state)
+            lifecycleScope.launchUI {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    state.pendingRemovals().changes().collect {
+                        if (syncRemovalsDialog?.isShowing == true || !confirmation.needsAnswer()) return@collect
+                        syncRemovalsDialog = SyncRemovalsDialog.show(this@MainActivity, server.kind, confirmation)
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = maybeInstallSplashScreen(savedInstanceState)
 
@@ -324,10 +356,14 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 }
                 lastX = 0f
                 lastY = 0f
+                // The page the gesture slid aside, if it slid one.
+                val slid = if (controllerHandlesBackPress) router.backstack.lastOrNull()?.controller else null
                 backCallback()
+                slid?.let { putBackIfStayed(it) }
             }
 
             override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                cancelBackSettle()
                 controllerHandlesBackPress = false
                 val controller by lazy { router.backstack.lastOrNull()?.controller }
                 if (!(
@@ -478,6 +514,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             .launchIn(lifecycleScope)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setSupportActionBar(binding.toolbar)
+        // Sumi: the toolbars' three dots open the ink menu.
+        binding.toolbar.inkOverflowMenus()
+        binding.searchToolbar.inkOverflowMenus()
         supportActionBar?.setDisplayShowCustomEnabled(true)
 
         setNavBarColor(content.rootWindowInsetsCompat)
@@ -503,6 +542,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             binding.bottomNav?.updatePadding(
                 bottom = systemInsets.bottom,
             )
+            if (isInkStyle()) {
+                binding.bottomNav?.background = inkNavPill(systemInsets.bottom)
+            }
             binding.sideNav?.updatePadding(
                 left = 0,
                 right = 0,
@@ -523,9 +565,19 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             toolbar.setNavigationIconTint(getResourceColor(R.attr.actionBarTintColor))
             toolbar.router = router
         }
+        if (isInkStyle()) {
+            addInkCalendarTab()
+            // Design A: the tab pills line up with the search field and the cards under them,
+            // 16dp from the edges (the tabs keep 4dp of their own); at 6dp they stood 6dp out.
+            binding.mainTabs.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                marginStart = 12.dpToPx
+                marginEnd = 12.dpToPx
+            }
+        }
         if (router.hasRootController()) {
             nav.selectedItemId =
                 when (router.backstack.firstOrNull()?.controller) {
+                    is ReleaseCalendarController -> R.id.nav_calendar
                     is RecentsController -> R.id.nav_recents
                     is BrowseController -> R.id.nav_browse
                     else -> R.id.nav_library
@@ -551,6 +603,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     when (id) {
                         R.id.nav_library -> if (basePreferences.composeLibrary().get()) LibraryComposeController() else LibraryController()
                         R.id.nav_recents -> RecentsController()
+                        R.id.nav_calendar -> ReleaseCalendarController()
                         else -> BrowseController()
                     },
                     id,
@@ -730,6 +783,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             .changesIn(lifecycleScope) {
                 setExtensionsBadge()
             }
+        askAboutSyncRemovals()
         preferences.incognitoMode()
             .changesIn(lifecycleScope) {
                 binding.toolbar.setIncognitoMode(it)
@@ -766,6 +820,81 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     }
 
+    /** The pending look after a back gesture (see [putBackIfStayed]), so a new gesture can drop it. */
+    private var backSettle: Runnable? = null
+
+    private fun cancelBackSettle() {
+        backSettle?.let { binding.root.removeCallbacks(it) }
+        backSettle = null
+    }
+
+    private fun postBackSettle(delay: Long, block: () -> Unit) {
+        val runnable = Runnable {
+            backSettle = null
+            if (!isFinishing && !isDestroyed) block()
+        }
+        backSettle = runnable
+        binding.root.postDelayed(runnable, delay)
+    }
+
+    /**
+     * Round 17. The back gesture slides the page aside and fades the one under it in while the
+     * finger moves, before anything knows what letting go will do. Letting go does not always
+     * leave the page: it may first close the search field, the keyboard or a selection. Nothing
+     * then put the two pages back, and they stayed half faded over each other (seen merging a
+     * source from a series page: back closed the merge search's field and the pages froze
+     * mid-way). So if, a moment after letting go, the same page is still on top and still slid,
+     * it slides back into place and the page under it fades out again.
+     *
+     * Round 19: this only watches when letting go did not pop the page itself. When the gesture's
+     * own pop ran (the page is already gone right after [backCallback]), the change handler
+     * places both pages and nothing here acts, so a quick second gesture is never pulled back.
+     * A new gesture also drops whatever is still pending ([cancelBackSettle]).
+     */
+    private fun putBackIfStayed(slid: Controller) {
+        cancelBackSettle()
+        if (router.backstack.lastOrNull()?.controller !== slid) return
+        val under = router.backstack.getOrNull(router.backstackSize - 2)?.controller
+        postBackSettle(100) {
+            val top = router.backstack.lastOrNull()?.controller
+            if (top !== slid) {
+                // The slid page left after letting go, by another road than the gesture's pop
+                // (the search field closing first, then a second back). The page that was under
+                // it is now on top, still slid left and faded by the gesture.
+                if (top != null && top === under) settleTopLater(under)
+                return@postBackSettle
+            }
+            val view = slid.view ?: return@postBackSettle
+            if (view.x == 0f && view.alpha == 1f) return@postBackSettle
+            under?.view?.animate()?.alpha(0f)?.setDuration(150)?.start()
+            binding.backShadow.animate().alpha(0f).setDuration(150).start()
+            view.animate().x(0f).alpha(1f).setDuration(150)
+                .withEndAction { (slid as? BackHandlerControllerInterface)?.handleOnBackCancelled() }
+                .start()
+        }
+    }
+
+    /**
+     * Round 18/19: the page that was under the slid one became the top without the gesture's pop.
+     * Once that pop's own animation has surely ended, it goes back in place and fully visible.
+     * Only for that page: after a push or a tab change in between, the top is another page and
+     * this does nothing.
+     */
+    private fun settleTopLater(page: Controller) {
+        postBackSettle(500) {
+            if (router.backstack.lastOrNull()?.controller !== page) return@postBackSettle
+            val top = page.view ?: return@postBackSettle
+            if (top.x == 0f && top.alpha == 1f) return@postBackSettle
+            binding.backShadow.animate().alpha(0f).setDuration(150)
+                .withEndAction {
+                    binding.backShadow.isVisible = false
+                    binding.backShadow.alpha = 0.25f
+                }
+                .start()
+            top.animate().x(0f).alpha(1f).setDuration(150).start()
+        }
+    }
+
     fun reEnableBackPressedCallBack() {
         val returnToStart = preferences.backReturnsToStart().get() && this !is SearchActivity
         backPressedCallback?.isEnabled = actionMode != null ||
@@ -776,6 +905,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     override fun onTitleChanged(title: CharSequence?, color: Int) {
         super.onTitleChanged(title, color)
         binding.searchToolbar.title = searchTitle
+        binding.searchToolbar.countText = searchCount
         val onExpandedController = if (this::router.isInitialized) router.backstack.lastOrNull()?.controller !is SmallToolbarInterface else false
         binding.appBar.setTitle(title, onExpandedController)
     }
@@ -853,7 +983,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             binding.searchToolbar.navigationIcon = if (!show || onRoot) searchDrawable else backDrawable
         }
         binding.searchToolbar.title = searchTitle
+        binding.searchToolbar.countText = searchCount
     }
+
+    private val searchCount: String?
+        get() = if (this::router.isInitialized) {
+            (router.backstack.lastOrNull()?.controller as? BaseLegacyController<*>)?.getSearchCount()
+        } else {
+            null
+        }
 
     private fun setSearchTBLongClick() {
         binding.searchToolbar.setOnLongClickListener {
@@ -911,6 +1049,21 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     override fun startSupportActionMode(callback: ActionMode.Callback): ActionMode? {
         window?.statusBarColor = getResourceColor(R.attr.colorPrimaryVariant)
         actionMode = super.startSupportActionMode(callback)
+        // Sumi: the selection bar's three dots open the ink menu too.
+        if (isInkStyle()) {
+            window?.decorView?.post {
+                fun find(group: ViewGroup): ViewGroup? {
+                    if (group is androidx.appcompat.widget.ActionBarContextView) return group
+                    for (i in 0 until group.childCount) {
+                        val child = group.getChildAt(i) as? ViewGroup ?: continue
+                        if (child is androidx.recyclerview.widget.RecyclerView) continue
+                        find(child)?.let { return it }
+                    }
+                    return null
+                }
+                (window?.decorView as? ViewGroup)?.let(::find)?.inkOverflowMenus()
+            }
+        }
         reEnableBackPressedCallBack()
         return actionMode
     }
@@ -1155,6 +1308,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     router.pushController(BrokenSourcesController().withFadeTransaction())
                 }
             }
+            SHORTCUT_UPDATE_ERRORS -> {
+                if (router.backstack.isEmpty()) nav.selectedItemId = R.id.nav_library
+                if (router.backstack.lastOrNull()?.controller !is UpdateErrorsController) {
+                    router.pushController(UpdateErrorsController().withFadeTransaction())
+                }
+            }
             SHORTCUT_DOWNLOADS -> {
                 nav.selectedItemId = R.id.nav_recents
                 router.popToRoot()
@@ -1281,8 +1440,45 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         nav.selectedItemId = id
     }
 
+    /**
+     * Sumi navigation (design A): Library, Recents, Calendar, Browse. The release calendar becomes a
+     * tab of its own; Browse is moved after it, keeping its icon, title and badge.
+     */
+    private fun addInkCalendarTab() {
+        val menu = nav.menu
+        if (menu.findItem(R.id.nav_calendar) != null) return
+        val browse = menu.findItem(R.id.nav_browse) ?: return
+        val browseTitle = browse.title
+        val groupId = browse.groupId
+        menu.removeItem(R.id.nav_browse)
+        menu.add(groupId, R.id.nav_calendar, 0, getString(MR.strings.release_calendar))
+            .setIcon(R.drawable.ic_calendar_text_outline_24dp)
+        menu.add(groupId, R.id.nav_browse, 0, browseTitle)
+            .setIcon(R.drawable.ic_browse_selector_24dp)
+        // The animated selectors morph filled into outline. If a morph is cut short (a quick
+        // switch, a paused animator) the tab that was left keeps its filled icon. Under Sumi only
+        // the chosen tab is filled, so plain selectors, which always show their state.
+        listOf(
+            Triple(R.id.nav_library, R.drawable.ic_libary_filled_24dp, R.drawable.ic_library_outline_24dp),
+            Triple(R.id.nav_recents, R.drawable.ic_recents_filled_24dp, R.drawable.ic_recents_outline_24dp),
+            Triple(R.id.nav_browse, R.drawable.ic_browse_24dp, R.drawable.ic_browse_outline_24dp),
+        ).forEach { (id, filled, outline) ->
+            menu.findItem(id)?.icon = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), ContextCompat.getDrawable(this@MainActivity, filled))
+                addState(intArrayOf(), ContextCompat.getDrawable(this@MainActivity, outline))
+            }
+        }
+    }
+
     private fun setRoot(controller: Controller, id: Int) {
-        router.setRoot(controller.withFadeInTransaction().tag(id.toString()))
+        val transaction = if (isInkStyle()) {
+            RouterTransaction.with(controller)
+                .pushChangeHandler(InkTabChangeHandler())
+                .popChangeHandler(InkTabChangeHandler())
+        } else {
+            controller.withFadeInTransaction()
+        }
+        router.setRoot(transaction.tag(id.toString()))
     }
 
     override fun onPreparePanel(featureId: Int, view: View?, menu: Menu): Boolean {
@@ -1427,8 +1623,20 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         router.pushController(AboutController().withFadeTransaction())
     }
 
+    fun showSavedPages() {
+        router.pushController(PageBookmarksController().withFadeTransaction())
+    }
+
     fun showStats() {
         router.pushController(StatsController().withFadeTransaction())
+    }
+
+    fun showUpdateErrors() {
+        router.pushController(UpdateErrorsController().withFadeTransaction())
+    }
+
+    fun showDuplicates() {
+        router.pushController(eu.kanade.tachiyomi.ui.library.duplicates.DuplicatesController().withFadeTransaction())
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
@@ -1675,6 +1883,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         const val SHORTCUT_READER_SETTINGS = "eu.kanade.tachiyomi.READER_SETTINGS"
         const val SHORTCUT_EXTENSIONS = "eu.kanade.tachiyomi.EXTENSIONS"
         const val SHORTCUT_BROKEN_SOURCES = "eu.kanade.tachiyomi.SHOW_BROKEN_SOURCES"
+        const val SHORTCUT_UPDATE_ERRORS = "eu.kanade.tachiyomi.SHOW_UPDATE_ERRORS"
         const val SHORTCUT_MIGRATE_REVIEW = "eu.kanade.tachiyomi.SHOW_MIGRATE_REVIEW"
 
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"

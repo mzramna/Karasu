@@ -52,4 +52,10 @@ class BackupExtensionRepoTest {
         val repo = BackupExtensionRepo("https://example.org/repo/", "n", signingKeyFingerprint = "k")
         assertEquals("https://example.org/repo", repo.normalizedBaseUrl)
     }
+
+    @Test
+    fun `a github raw url restores in its raw githubusercontent spelling`() {
+        val repo = BackupExtensionRepo("https://github.com/keiyoushi/extensions/raw/repo/index.pb", "n", signingKeyFingerprint = "k")
+        assertEquals("https://raw.githubusercontent.com/keiyoushi/extensions/repo", repo.normalizedBaseUrl)
+    }
 }

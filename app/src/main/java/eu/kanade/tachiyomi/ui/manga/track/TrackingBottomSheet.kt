@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga.track
 
+import eu.kanade.tachiyomi.util.view.showInk
 import android.animation.LayoutTransition
 import android.content.Context
 import android.graphics.Typeface
@@ -61,6 +62,7 @@ import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.setPositiveButton
 import eu.kanade.tachiyomi.util.view.setTitle
 import eu.kanade.tachiyomi.util.view.setTitleText
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import eu.kanade.tachiyomi.widget.E2EBottomSheetDialog
 import java.text.DateFormat
 import java.util.Calendar
@@ -159,7 +161,14 @@ class TrackingBottomSheet(private val controller: MangaDetailsController) :
         sheetBehavior.skipCollapsed = true
         val lTransition = LayoutTransition()
         lTransition.setAnimateParentHierarchy(false)
-        binding.root.layoutTransition = lTransition
+        if (context.isInkStyle()) {
+            // Under Sumi the ink draws the sheet in; layout transitions set now would fade the
+            // rows in afterwards, so the sheet showed empty first. They join once it is open.
+            binding.root.layoutTransition = null
+            binding.root.postDelayed({ binding.root.layoutTransition = lTransition }, 500)
+        } else {
+            binding.root.layoutTransition = lTransition
+        }
     }
 
     /**
@@ -581,7 +590,7 @@ class TrackingBottomSheet(private val controller: MangaDetailsController) :
             true
         }
 
-        popup.show()
+        popup.showInk(view)
     }
 
     enum class ReadingDate {
@@ -607,7 +616,7 @@ class TrackingBottomSheet(private val controller: MangaDetailsController) :
                 setReadingDate(trackItem, readingDate, result)
             }
         }
-        dialog.show((activity as AppCompatActivity).supportFragmentManager, readingDate.toString())
+        dialog.showInk((activity as AppCompatActivity).supportFragmentManager, readingDate.toString())
     }
 
     private fun getSuggestedDate(trackItem: TrackItem, readingDate: ReadingDate, suggestedDate: Long?): String? {

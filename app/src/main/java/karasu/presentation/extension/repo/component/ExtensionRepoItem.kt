@@ -1,18 +1,18 @@
 package karasu.presentation.extension.repo.component
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
@@ -33,7 +34,11 @@ import androidx.compose.ui.unit.sp
 import eu.kanade.tachiyomi.util.compose.textHint
 import karasu.domain.extension.repo.model.ExtensionRepo
 import karasu.presentation.component.Gap
+import karasu.presentation.component.ink.InkBrushLoading
+import karasu.presentation.theme.LocalInkStyle
 import karasu.presentation.theme.Size
+import karasu.presentation.theme.inkTitleSmall
+import androidx.compose.material.icons.outlined.Delete
 
 // TODO: Redesign
 // - Edit
@@ -43,6 +48,10 @@ fun ExtensionRepoItem(
     extensionRepo: ExtensionRepo,
     onDeleteClick: (String) -> Unit = {},
 ) {
+    if (LocalInkStyle.current) {
+        InkExtensionRepoItem(modifier, extensionRepo, onDeleteClick)
+        return
+    }
     Row(
         modifier = modifier.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -76,7 +85,7 @@ fun ExtensionRepoItem(
         }
         IconButton(onClick = { onDeleteClick(extensionRepo.baseUrl) }) {
             Icon(
-                imageVector = Icons.Filled.Delete,
+                imageVector = Icons.Outlined.Delete,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onBackground,
             )
@@ -108,8 +117,29 @@ fun ExtensionRepoInput(
         errorIndicatorColor = Color.Transparent,
         disabledIndicatorColor = Color.Transparent,
     )
+    val ink = LocalInkStyle.current
+    // Under design A the pill behind the row is the field, so the field draws no box of its own.
+    val fieldColors = if (!ink) {
+        colors
+    } else {
+        colors.copy(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            errorContainerColor = Color.Transparent,
+        )
+    }
     Row(
-        modifier = modifier.padding(16.dp),
+        modifier = if (ink) {
+            // Design A: the add field is one pill on a raised surface.
+            modifier
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 4.dp)
+        } else {
+            modifier.padding(16.dp)
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -132,7 +162,7 @@ fun ExtensionRepoInput(
             enabled = !isLoading,
             placeholder = { Text(text = inputHint, fontSize = 16.sp) },
             textStyle = TextStyle(fontSize = 16.sp),
-            colors = colors,
+            colors = fieldColors,
         )
         IconButton(
             onClick = { onAddClick(inputText) },
@@ -145,9 +175,50 @@ fun ExtensionRepoInput(
                     tint = MaterialTheme.colorScheme.secondary,
                 )
             else
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                InkBrushLoading(size = 24.dp)
+        }
+    }
+}
+
+/** Design A: each repo is a raised card with its name in Mincho and the address muted under it. */
+@Composable
+private fun InkExtensionRepoItem(
+    modifier: Modifier,
+    extensionRepo: ExtensionRepo,
+    onDeleteClick: (String) -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                modifier = Modifier.fillMaxWidth().basicMarquee(),
+                text = extensionRepo.name,
+                style = MaterialTheme.typography.inkTitleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Gap(Size.tiny)
+            Text(
+                modifier = Modifier.fillMaxWidth().basicMarquee(),
+                text = extensionRepo.baseUrl,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        IconButton(onClick = { onDeleteClick(extensionRepo.baseUrl) }) {
+            Icon(
+                imageVector = Icons.Outlined.Delete,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

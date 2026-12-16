@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.util.view.showInk
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import karasu.domain.recommendation.chaptersBehind
 import karasu.domain.recommendation.TrackerExtrasStore
@@ -79,6 +81,7 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.MaterialMenuSheet
+import eu.kanade.tachiyomi.ui.bookmarks.PageBookmarksController
 import eu.kanade.tachiyomi.ui.base.SmallToolbarInterface
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.base.controller.DialogController
@@ -131,6 +134,7 @@ import eu.kanade.tachiyomi.util.system.isTablet
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
+import eu.kanade.tachiyomi.util.system.setNotesInput
 import eu.kanade.tachiyomi.util.system.setTextInput
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.setCustomTitleAndMessage
@@ -162,6 +166,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import karasu.domain.library.NotifyThreshold
+import karasu.domain.library.NotifyThresholdStore
 import karasu.domain.manga.merged.interactor.MergeHealth
 import karasu.domain.manga.models.cover
 import karasu.i18n.MR
@@ -582,7 +588,11 @@ class MangaDetailsController :
         adapter?.isSwipeEnabled = true
         binding.recycler.layoutManager = LinearLayoutManagerAccurateOffset(view.context)
         binding.recycler.addItemDecoration(
-            MangaDetailsDivider(view.context),
+            if (view.context.isInkStyle()) {
+                MangaDetailsDivider(view.context, 20.dpToPx, 20.dpToPx)
+            } else {
+                MangaDetailsDivider(view.context)
+            },
         )
         binding.recycler.setHasFixedSize(true)
         val appbarHeight = activityBinding?.appBar?.attrToolbarHeight ?: 0
@@ -1357,8 +1367,28 @@ class MangaDetailsController :
         // A schedule is only kept for library entries, so the question only makes sense there.
         menu.findItem(R.id.action_release_interval)?.isVisible =
             !presenter.isLockedFromSearch && presenter.manga.favorite
+        menu.findItem(R.id.action_notify_after)?.isVisible =
+            !presenter.isLockedFromSearch && presenter.manga.favorite
         menu.findItem(R.id.action_translation)?.isVisible = !presenter.isLockedFromSearch
         menu.findItem(R.id.action_translation_notes)?.isVisible = presenter.translationNotesApply
+        menu.findItem(R.id.action_personal_notes)?.isVisible = !presenter.isLockedFromSearch
+        menu.findItem(R.id.action_saved_pages)?.isVisible = !presenter.isLockedFromSearch
+        if (view?.context?.isInkStyle() == true) {
+            // Sumi has these as chips under the header's discs: the menu keeps only the rest.
+            menu.findItem(R.id.action_personal_notes)?.isVisible = false
+            menu.findItem(R.id.action_saved_pages)?.isVisible = false
+            menu.findItem(R.id.action_migrate)?.isVisible = false
+            menu.findItem(R.id.action_missing_chapters)?.isVisible = false
+            menu.findItem(R.id.translate_downloaded)?.isVisible = false
+            menu.findItem(R.id.action_translation)?.isVisible =
+                !presenter.isLockedFromSearch && presenter.translationNotesApply
+        }
+        // A group with nothing left in it would open an empty list.
+        for (group in listOf(R.id.action_group_follow, R.id.action_group_sources)) {
+            menu.findItem(group)?.let { item ->
+                item.isVisible = item.subMenu?.hasVisibleItems() == true
+            }
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -1372,28 +1402,15 @@ class MangaDetailsController :
             }
             R.id.action_open_in_web_view -> openInWebView()
             R.id.action_refresh_tracking -> presenter.refreshTracking(true)
-            R.id.action_migrate ->
-                if (!isNotOnline()) {
-                    PreMigrationController.navigateToMigration(
-                        presenter.preferences.skipPreMigration().get(),
-                        router,
-                        listOf(manga!!.id!!),
-                    )
-                }
+            R.id.action_migrate -> migrateManga()
             R.id.action_merged_sources -> if (!isNotOnline()) showMergedSourcesDialog()
             R.id.action_missing_chapters -> showMissingChaptersDialog()
             R.id.action_release_interval -> showReleaseIntervalDialog()
+            R.id.action_notify_after -> showNotifyAfterDialog()
             R.id.action_translation_notes -> showTranslationNotesDialog()
-            R.id.translate_downloaded -> {
-                viewScope.launchIO {
-                    val queued = presenter.translateDownloadedChapters()
-                    withUIContext {
-                        activity?.toast(
-                            if (queued == 0) MR.strings.translate_downloaded_none else MR.strings.translation_queued,
-                        )
-                    }
-                }
-            }
+            R.id.action_personal_notes -> showPersonalNotesDialog()
+            R.id.action_saved_pages -> openSavedPages()
+            R.id.translate_downloaded -> translateDownloaded()
             R.id.action_mark_all_as_read -> {
                 activity!!.materialAlertDialog()
                     .setMessage(MR.strings.mark_all_chapters_as_read)
@@ -1828,7 +1845,7 @@ class MangaDetailsController :
             val categories = presenter.getCategories()
             val favButton = getHeader()?.binding?.favoriteButton ?: return
             val popup = makeFavPopup(favButton, categories)
-            popup?.show()
+            popup?.showInk(favButton)
         }
     }
 
@@ -1842,7 +1859,7 @@ class MangaDetailsController :
             return
         }
         val popup = makeFavPopup(popupView, presenter.getCategories())
-        popupView.setOnTouchListener(popup?.dragToOpenListener)
+        popupView.setOnTouchListener(if (popupView.context.isInkStyle()) null else popup?.dragToOpenListener)
     }
 
     private fun makeFavPopup(popupView: View, categories: List<Category>): PopupMenu? {
@@ -1892,6 +1909,75 @@ class MangaDetailsController :
         }.show()
     }
 
+    private fun showNotifyAfterDialog() {
+        val activity = activity ?: return
+        val mangaId = presenter.manga.id ?: return
+        val store = NotifyThresholdStore(presenter.preferences)
+        val labels = arrayOf(activity.getString(MR.strings.notify_every_chapter)) +
+            NOTIFY_AFTER_CHOICES.map { activity.getString(MR.strings.notify_every_n_chapters, it) }
+        val checked = NOTIFY_AFTER_CHOICES.indexOf(store.get(mangaId)?.n) + 1
+
+        activity.materialAlertDialog().apply {
+            setTitle(activity.getString(MR.strings.notify_after))
+            setSingleChoiceItems(labels, checked) { dialog, which ->
+                val n = NOTIFY_AFTER_CHOICES.getOrNull(which - 1)
+                store.set(mangaId, n?.let { NotifyThreshold(it, System.currentTimeMillis()) })
+                dialog.dismiss()
+            }
+            setNegativeButton(AR.string.cancel, null)
+        }.show()
+    }
+
+    override fun onQuickAction(action: MangaQuickAction) {
+        when (action) {
+            MangaQuickAction.MISSING_CHAPTERS -> showMissingChaptersDialog()
+            MangaQuickAction.NOTES -> showPersonalNotesDialog()
+            MangaQuickAction.SAVED_PAGES -> openSavedPages()
+            MangaQuickAction.TRANSLATE -> translateDownloaded()
+            MangaQuickAction.MIGRATE -> migrateManga()
+            MangaQuickAction.RELEASE_INTERVAL -> showReleaseIntervalDialog()
+        }
+    }
+
+    private fun migrateManga() {
+        if (isNotOnline()) return
+        PreMigrationController.navigateToMigration(
+            presenter.preferences.skipPreMigration().get(),
+            router,
+            listOf(manga!!.id!!),
+        )
+    }
+
+    private fun openSavedPages() {
+        router.pushController(PageBookmarksController(presenter.mangaId).withFadeTransaction())
+    }
+
+    private fun translateDownloaded() {
+        viewScope.launchIO {
+            val queued = presenter.translateDownloadedChapters()
+            withUIContext {
+                activity?.toast(
+                    if (queued == 0) MR.strings.translate_downloaded_none else MR.strings.translation_queued,
+                )
+            }
+        }
+    }
+
+    override fun showPersonalNotesDialog() {
+        val activity = activity ?: return
+        var notes = presenter.personalNotes
+        activity.materialAlertDialog()
+            .setIcon(R.drawable.ic_edit_24dp)
+            .setTitle(activity.getString(MR.strings.personal_notes))
+            .setNotesInput(placeholder = activity.getString(MR.strings.personal_notes_hint), prefill = notes) { notes = it }
+            .setPositiveButton(AR.string.ok) { _, _ ->
+                presenter.setPersonalNotes(notes)
+                getHeader()?.bindPersonalNotes()
+            }
+            .setNegativeButton(AR.string.cancel, null)
+            .show()
+    }
+
     /** Names, terms and how to render them: what the LLM translator gets told about this series. */
     private fun showTranslationNotesDialog() {
         viewScope.launchIO {
@@ -1902,7 +1988,8 @@ class MangaDetailsController :
                 activity.materialAlertDialog()
                     .setTitle(activity.getString(MR.strings.translation_notes))
                     .setMessage(activity.getString(MR.strings.translation_notes_summary))
-                    .setTextInput(hint = activity.getString(MR.strings.translation_notes_hint), prefill = current) { notes = it }
+                    .setIcon(R.drawable.ic_translate_24dp)
+                    .setNotesInput(placeholder = activity.getString(MR.strings.translation_notes_hint), prefill = current) { notes = it }
                     .setPositiveButton(AR.string.ok) { _, _ -> presenter.setTranslationNotes(notes) }
                     .setNegativeButton(AR.string.cancel, null)
                     .show()
@@ -2095,7 +2182,10 @@ class MangaDetailsController :
     override fun showTrackingSheet() {
         if (needsToBeUnlocked()) return
         trackingBottomSheet =
-            TrackingBottomSheet(this)
+            TrackingBottomSheet(this).apply {
+                // Sumi: the ink runs out of the tracking button.
+                inkAnchor = getHeader()?.binding?.trackButton
+            }
         trackingBottomSheet?.show()
     }
     //endregion
@@ -2238,6 +2328,7 @@ class MangaDetailsController :
     companion object {
         /** Offered intervals, in days. Anything else is what "automatic" is for. */
         private val RELEASE_INTERVAL_DAYS = listOf(1, 2, 3, 7, 14, 30)
+        private val NOTIFY_AFTER_CHOICES = listOf(3, 5, 10)
 
         const val UPDATE_EXTRA = "update"
         const val SMART_SEARCH_CONFIG_EXTRA = "smartSearchConfig"

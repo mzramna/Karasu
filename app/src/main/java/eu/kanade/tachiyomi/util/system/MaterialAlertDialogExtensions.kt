@@ -11,20 +11,48 @@ import androidx.annotation.CheckResult
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatCheckedTextView
 import androidx.core.content.getSystemService
+import androidx.core.view.doOnAttach
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.CustomDialogTitleMessageBinding
+import eu.kanade.tachiyomi.databinding.DialogNotesInputBinding
 import eu.kanade.tachiyomi.databinding.DialogQuadstateBinding
 import eu.kanade.tachiyomi.databinding.DialogTextInputBinding
+import eu.kanade.tachiyomi.util.view.InkReveal
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import eu.kanade.tachiyomi.widget.TriStateCheckBox
 import eu.kanade.tachiyomi.widget.materialdialogs.TriStateMultiChoiceDialogAdapter
 import eu.kanade.tachiyomi.widget.materialdialogs.TriStateMultiChoiceListener
 import karasu.util.lang.getString
 
-fun Context.materialAlertDialog() = MaterialAlertDialogBuilder(withOriginalWidth())
+fun Context.materialAlertDialog(): MaterialAlertDialogBuilder {
+    val context = withOriginalWidth()
+    if (!context.isInkStyle()) return MaterialAlertDialogBuilder(context)
+    // Sumi: the dialog opens as a blot of ink from the middle, then its content shows.
+    return object : MaterialAlertDialogBuilder(context) {
+        override fun create(): AlertDialog = super.create().also { dialog ->
+            val window = dialog.window ?: return@also
+            window.setWindowAnimations(R.style.Theme_Widget_Animation_Ink)
+            window.decorView.doOnAttach { decor ->
+                decor.doOnPreDraw {
+                    // The answer in the accent, the way out in a quiet grey, so an action
+                    // like Remove never looks the same as Cancel.
+                    dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                        ?.setTextColor(context.getResourceColor(R.attr.colorSecondary))
+                    listOf(DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL).forEach {
+                        dialog.getButton(it)?.setTextColor(context.getResourceColor(R.attr.colorOnSurfaceVariant))
+                    }
+                    InkReveal.dialog(decor, decor.findViewById(android.R.id.content), window)
+                }
+            }
+        }
+    }
+}
 
 fun MaterialAlertDialogBuilder.addCheckBoxPrompt(
     stringRes: StringResource,
@@ -169,6 +197,29 @@ fun MaterialAlertDialogBuilder.setTextInput(
     binding.textField.hint = hint
     binding.textField.editText?.apply {
         setText(prefill, TextView.BufferType.EDITABLE)
+        doAfterTextChanged {
+            onTextChanged(it?.toString() ?: "")
+        }
+        post {
+            requestFocusFromTouch()
+            context.getSystemService<InputMethodManager>()?.showSoftInput(this, 0)
+        }
+    }
+    return setView(binding.root)
+}
+
+/** Like [setTextInput], for text that runs to paragraphs: a tall multi-line field with a count. */
+fun MaterialAlertDialogBuilder.setNotesInput(
+    placeholder: String? = null,
+    prefill: String? = null,
+    onTextChanged: (String) -> Unit,
+): MaterialAlertDialogBuilder {
+    val binding = DialogNotesInputBinding.inflate(LayoutInflater.from(context))
+    binding.textField.placeholderText = placeholder
+    binding.textField.editText?.apply {
+        setText(prefill, TextView.BufferType.EDITABLE)
+        // End of the text, not the start, so a long note can be added to.
+        setSelection(text.length)
         doAfterTextChanged {
             onTextChanged(it?.toString() ?: "")
         }

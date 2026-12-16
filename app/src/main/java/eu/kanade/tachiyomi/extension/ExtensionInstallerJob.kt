@@ -90,12 +90,7 @@ class ExtensionInstallerJob(val context: Context, workerParams: WorkerParameters
             Logger.e(e) { "Cannot decode string" }
             null
         } ?: return Result.failure()
-        val list = infos.filter {
-            val installedExt = extensionManager.installedExtensionsFlow.value.find { installed ->
-                installed.pkgName == it.pkgName
-            } ?: return@filter false
-            installedExt.versionCode < it.versionCode || installedExt.libVersion < it.libVersion
-        }
+        val list = infos.filter { it.needsInstall(extensionManager.installedExtensionsFlow.value.find { ext -> ext.pkgName == it.pkgName }) }
 
         activeInstalls = list.map { it.pkgName }.toMutableList()
         emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
@@ -205,3 +200,7 @@ class ExtensionInstallerJob(val context: Context, workerParams: WorkerParameters
         fun isRunning(context: Context) = WorkManager.getInstance(context).jobIsRunning(TAG)
     }
 }
+
+/** Not installed yet (a first install, e.g. from the server sync) or older than what the repository offers. */
+internal fun ExtensionManager.ExtensionInfo.needsInstall(installed: Extension.Installed?) =
+    installed == null || installed.versionCode < versionCode || installed.libVersion < libVersion

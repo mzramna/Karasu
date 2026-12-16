@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup.models
 
 import karasu.domain.extension.repo.model.ExtensionRepo
+import karasu.domain.extension.repo.normalizeRepoUrl
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 
@@ -19,9 +20,7 @@ class BackupExtensionRepo(
     @ProtoNumber(5) var signingKeyFingerprint: String,
 ) {
     val normalizedBaseUrl: String
-        get() = INDEX_FILES.fold(baseUrl.trim().trimEnd('/')) { url, file -> url.removeSuffix("/$file") }
+        get() = normalizeRepoUrl(baseUrl)
 }
 
 fun ExtensionRepo.toBackup() = BackupExtensionRepo(baseUrl, name, shortName, website, signingKeyFingerprint)
-
-private val INDEX_FILES = listOf("index.min.json", "index.json", "index.pb", "repo.json")

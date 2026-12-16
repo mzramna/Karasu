@@ -16,7 +16,13 @@ import karasu.i18n.MR
 import karasu.util.lang.getString
 import dev.icerock.moko.resources.compose.stringResource
 import eu.kanade.tachiyomi.core.preference.toggle
+import eu.kanade.tachiyomi.data.koreader.KoreaderSyncJob
+import karasu.data.koreader.KoreaderApi
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.sync.ServerSyncJob
+import androidx.core.view.isVisible
+import android.widget.Toast
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.databinding.TachiOverflowLayoutBinding
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.lang.addBetaTag
@@ -24,24 +30,43 @@ import eu.kanade.tachiyomi.util.lang.withSubtitle
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import androidx.core.view.doOnPreDraw
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import eu.kanade.tachiyomi.util.view.InkReveal
+import eu.kanade.tachiyomi.util.view.InkShapes
 import uy.kohesive.injekt.injectLazy
+import androidx.core.view.isVisible
+import karasu.domain.library.decodeUpdateErrors
 import android.R as AR
 
 class OverflowDialog(activity: MainActivity) : Dialog(activity, R.style.OverflowDialogTheme) {
 
     val binding = TachiOverflowLayoutBinding.inflate(activity.layoutInflater, null, false)
     val preferences: PreferencesHelper by injectLazy()
+    private val inkStyle = activity.isInkStyle()
 
     init {
         setContentView(binding.root)
 
         binding.overflowCardView.backgroundTintList = ColorStateList.valueOf(
-            ColorUtils.blendARGB(
-                activity.getResourceColor(R.attr.background),
-                activity.getResourceColor(R.attr.colorSecondary),
-                0.075f,
-            ),
+            if (inkStyle) {
+                // Sumi: the raised ink surface with a hairline, like the other menus and sheets.
+                activity.getResourceColor(R.attr.colorPrimaryVariant)
+            } else {
+                ColorUtils.blendARGB(
+                    activity.getResourceColor(R.attr.background),
+                    activity.getResourceColor(R.attr.colorSecondary),
+                    0.075f,
+                )
+            },
         )
+        if (inkStyle) {
+            binding.overflowCardView.strokeColor = activity.getResourceColor(R.attr.colorOutlineVariant)
+            binding.overflowCardView.strokeWidth = 1.dpToPx
+            // The paper keeps the ink's corners, so they never change when the ink settles.
+            binding.overflowCardView.radius = InkShapes.MENU
+            window?.setWindowAnimations(R.style.Theme_Widget_Animation_Ink)
+        }
         binding.touchOutside.setOnClickListener {
             cancel()
         }
@@ -88,6 +113,19 @@ class OverflowDialog(activity: MainActivity) : Dialog(activity, R.style.Overflow
                 (getIcon() as? AnimatedVectorDrawableCompat)?.start()
             }
         }
+        // Shown only when at least one server is configured; long-press explains what it does.
+        val koreader: KoreaderApi by injectLazy()
+        binding.syncItem.isVisible = ServerSyncJob.anyUsable() || koreader.isConfigured
+        binding.syncItem.text = context.getString(MR.strings.overflow_sync_servers)
+        binding.syncItem.setOnLongClickListener {
+            context.toast(MR.strings.overflow_sync_servers_explanation, Toast.LENGTH_LONG)
+            true
+        }
+        binding.syncItem.setOnClickListener {
+            ServerSyncJob.startNow(context)
+            KoreaderSyncJob.startNow(context)
+            dismiss()
+        }
         binding.settingsItem.setOnClickListener {
             activity.showSettings()
             dismiss()
@@ -120,6 +158,30 @@ class OverflowDialog(activity: MainActivity) : Dialog(activity, R.style.Overflow
             dismiss()
         }
 
+        binding.savedPagesItem.setOnClickListener {
+            activity.showSavedPages()
+            dismiss()
+        }
+
+        binding.duplicatesItem.setOnClickListener {
+            activity.showDuplicates()
+            dismiss()
+        }
+
+        // Only there when the last library update left something to look at, with the count, so
+        // the errors are one tap away from anywhere without a banner sitting on the library.
+        val updateErrors = runCatching { decodeUpdateErrors(preferences.lastUpdateErrors().get()).size }
+            .getOrDefault(0)
+        binding.updateErrorsItem.isVisible = updateErrors > 0
+        if (updateErrors > 0) {
+            binding.updateErrorsItem.text = context.getString(MR.strings.update_errors)
+                .withSubtitle(context, context.getString(MR.plurals.appwidget_series_count, updateErrors, updateErrors))
+            binding.updateErrorsItem.setOnClickListener {
+                activity.showUpdateErrors()
+                dismiss()
+            }
+        }
+
         binding.overflowCardView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             topMargin = activity.toolbarHeight - 2.dpToPx
         }
@@ -129,6 +191,14 @@ class OverflowDialog(activity: MainActivity) : Dialog(activity, R.style.Overflow
             val wic = WindowInsetsControllerCompat(window, window.decorView)
             wic.isAppearanceLightStatusBars = false
             wic.isAppearanceLightNavigationBars = false
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (inkStyle) {
+            val card = binding.overflowCardView
+            card.doOnPreDraw { InkReveal.menu(card, card.getChildAt(0)) }
         }
     }
 

@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import eu.kanade.tachiyomi.util.view.inkOverflowMenus
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import karasu.domain.translation.TranslationPreferences
 import eu.kanade.tachiyomi.data.koreader.KoreaderSyncJob
 import karasu.domain.koreader.KoreaderPreferences
 import uy.kohesive.injekt.Injekt
@@ -87,6 +90,7 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.orientationType
 import eu.kanade.tachiyomi.data.database.models.readingModeType
 import eu.kanade.tachiyomi.data.preference.changesIn
+import eu.kanade.tachiyomi.data.sync.ServerSyncJob
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.databinding.ReaderActivityBinding
 import eu.kanade.tachiyomi.domain.manga.models.Manga
@@ -107,6 +111,8 @@ import eu.kanade.tachiyomi.ui.reader.settings.PageLayout
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.settings.TabbedReaderSettingsSheet
+import karasu.reader.AutoScroll
+import karasu.reader.SkippedPages
 import eu.kanade.tachiyomi.ui.reader.viewer.BaseViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
@@ -140,6 +146,7 @@ import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.spToPx
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.collapse
 import eu.kanade.tachiyomi.util.view.compatToolTipText
@@ -180,6 +187,8 @@ import karasu.domain.base.BasePreferences
 import karasu.domain.ui.settings.ReaderPreferences
 import karasu.domain.ui.settings.ReaderPreferences.LandscapeCutoutBehaviour
 import karasu.i18n.MR
+import karasu.data.manga.PageBookmark
+import karasu.data.manga.PageBookmarks
 import karasu.util.lang.getString
 import android.R as AR
 import eu.kanade.tachiyomi.databinding.TranslationProgressDialogBinding
@@ -212,12 +221,49 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     var menuVisible = false
         private set
 
+    /** The Sumi menu's floating pieces; null on every other theme. */
+    private val inkMenu: ReaderInkMenu? by lazy { if (isInkStyle()) ReaderInkMenu(binding, inkActions) else null }
+
+    /** The page last selected, the one the Sumi menu's bookmark disc saves. */
+    private var inkPage: ReaderPage? = null
+
+    private val translationPreferences: TranslationPreferences by injectLazy()
+
+    /** What the Sumi menu's disc and chips do: the same as their entries in the sheets. */
+    private val inkActions = object : ReaderInkMenu.Actions {
+        override fun bookmarkPage() {
+            inkPage?.let { showPageBookmarkDialog(it) }
+        }
+
+        override fun toggleAutoScroll() {
+            if (autoScroll.isOn) autoScroll.stop(userAwake = true) else autoScroll.start()
+            inkMenu?.refreshChips()
+        }
+
+        override fun isAutoScrollOn() = autoScroll.isOn
+
+        override fun toggleTranslation() {
+            val on = !isTranslationOn()
+            translationPreferences.showTranslations().set(on)
+            viewModel.setTranslationsEnabled(on)
+        }
+
+        override fun isTranslationOn() =
+            translationPreferences.showTranslations().get() && viewModel.currentChapterIsTranslated()
+
+        override fun openReadingSettings() {
+            TabbedReaderSettingsSheet(this@ReaderActivity).show()
+        }
+    }
+
     /**
      * Whether the menu should stay visible.
      */
     private var menuTemporarilyVisible = false
 
     private var coroutine: Job? = null
+
+    val autoScroll by lazy { AutoScroll(this) }
 
     /** Watches the current chapter's loader for the source it is serving from. */
     private var servingSourceJob: Job? = null
@@ -273,8 +319,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     private val readerPreferences: ReaderPreferences by injectLazy()
     private val basePreferences: BasePreferences by injectLazy()
+    private val pageBookmarks: PageBookmarks by injectLazy()
 
     companion object {
+
+        /** Time for the reader's final progress write to reach the database before a sync reads it. */
+        private const val READER_CLOSE_SYNC_DELAY_S = 10L
 
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
         const val SHIFTED_PAGE_INDEX = "shiftedPageIndex"
@@ -283,11 +333,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         const val TRANSITION_NAME = "${BuildConfig.APPLICATION_ID}.TRANSITION_NAME"
         const val VISIBLE_CHAPTERS = "${BuildConfig.APPLICATION_ID}.VISIBLE_CHAPTERS"
 
-        fun newIntent(context: Context, manga: Manga, chapter: Chapter): Intent {
+        fun newIntent(context: Context, manga: Manga, chapter: Chapter, page: Int? = null): Intent {
             MainActivity.chapterIdToExitTo = 0L
             val intent = Intent(context, ReaderActivity::class.java)
             intent.putExtra("manga", manga.id)
             intent.putExtra("chapter", chapter.id)
+            page?.let { intent.putExtra("page", it) }
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             return intent
         }
@@ -383,8 +434,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     finish()
                     return
                 }
+                // Only on a first open: a restored activity goes back to where it was.
+                val page = intent.extras?.getInt("page", -1)?.takeIf { it >= 0 && savedInstanceState == null }
                 lifecycleScope.launchNonCancellableIO {
-                    val initResult = viewModel.init(manga, chapter)
+                    val initResult = viewModel.init(manga, chapter, page)
                     if (!initResult.getOrDefault(false)) {
                         val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
                         withUIContext {
@@ -521,6 +574,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        autoScroll.destroy()
         super.onDestroy()
         viewer?.destroy()
         binding.chaptersSheet.chaptersBottomSheet.adapter = null
@@ -534,6 +588,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         // shown for minutes at a time — long enough to be rotated or backed out of.
         translationDialog?.dismiss()
         translationDialog = null
+        // Closing the reader is when the server's copy of the progress goes stale. Not on a
+        // rotation: the reader is coming straight back.
+        if (isFinishing) ServerSyncJob.startIfAutomatic(applicationContext, READER_CLOSE_SYNC_DELAY_S)
     }
 
     /**
@@ -676,6 +733,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 ((viewer as? PagerViewer)?.config?.doublePages ?: false) && canShowSplitAtBottom()
             binding.toolbar.menu.findItem(R.id.action_shift_double_page)?.isVisible =
                 ((viewer as? PagerViewer)?.config?.doublePages ?: false) && !canShowSplitAtBottom()
+            // Design A: these already live behind the Aa chip, so the sheet doesn't repeat them.
+            if (inkMenu != null) {
+                listOf(readingMode, rotationSheetButton, doublePage, cropBordersSheetButton, displayOptions)
+                    .forEach { it.isVisible = false }
+            }
         }
     }
 
@@ -744,8 +806,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        autoScroll.onKey()
+        if (autoScroll.onVolumeKey(event)) return true
         val handled = viewer?.handleKeyEvent(event) ?: false
         return handled || super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        autoScroll.onTouch(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
@@ -817,6 +886,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private fun initializeMenu() {
         // Set binding.toolbar
         setSupportActionBar(binding.toolbar)
+        binding.toolbar.inkOverflowMenus()
         val primaryColor = ColorUtils.setAlphaComponent(
             getResourceColor(R.attr.colorSurface),
             200,
@@ -828,6 +898,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.toolbar.setNavigationOnClickListener {
             popToMain()
         }
+        inkMenu?.apply(binding.toolbar)
+        if (inkMenu != null) supportActionBar?.setDisplayShowTitleEnabled(false)
 
         binding.toolbar.setOnClickListener {
             viewModel.manga?.id?.let { id ->
@@ -1008,7 +1080,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.chaptersSheet.chaptersBottomSheet.sheetBehavior?.isHideable = !menuVisible
         if (!menuVisible) binding.chaptersSheet.chaptersBottomSheet.sheetBehavior?.hide()
         binding.chaptersSheet.root.sheetBehavior?.isGestureInsetBottomIgnored = true
-        val peek = 50.dpToPx
+        // Design A: the whole 56dp bar of discs peeks, so they keep 11dp from the screen edge; at 50dp
+        // the discs sat 1dp from it.
+        val peek = (if (isInkStyle()) 56 else 50).dpToPx
         lastVis = window.decorView.rootWindowInsetsCompat?.isVisible(statusBars()) ?: false
         var firstPass = true
         binding.readerLayout.doOnApplyWindowInsetsCompat { _, insets, _ ->
@@ -1108,6 +1182,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     },
                 )
             }
+        }
+    }
+
+    fun loadNextChapter() {
+        lifecycleScope.launch {
+            viewModel.adjacentChapter(true)?.let { loadChapter(it) }
         }
     }
 
@@ -1214,6 +1294,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             snackbar?.dismiss()
             wic.show(systemBars())
             binding.appBar.isVisible = true
+            inkMenu?.setMenuVisible(true)
 
             if (binding.chaptersSheet.chaptersBottomSheet.sheetBehavior.isExpanded()) {
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior?.isHideable = false
@@ -1235,6 +1316,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior?.collapse()
             }
         } else {
+            inkMenu?.setMenuVisible(false)
             if (preferences.fullscreen().get()) {
                 wic.hide(systemBars())
                 wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
@@ -1334,6 +1416,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.navigationOverlay.isLTR = viewer !is R2LPagerViewer
 
         supportActionBar?.title = manga.title
+        inkMenu?.setTitle(manga.title)
 
         binding.readerNav.pageSeekbar.isRTL = newViewer is R2LPagerViewer
 
@@ -1349,12 +1432,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     override fun onPause() {
         viewModel.flushReadTimer()
+        autoScroll.onActivityPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         viewModel.restartReadTimer()
+        autoScroll.onActivityResume()
     }
 
     fun reloadChapters(doublePages: Boolean, force: Boolean = false) {
@@ -1419,6 +1504,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val chapter = viewerChapters.currChapter.chapter
         val chapterName = chapter.preferredChapterName(this, viewModel.manga!!, preferences)
         binding.toolbar.subtitle = chapterName
+        inkMenu?.setChapter(
+            if (chapter.chapter_number >= 0) {
+                DecimalFormat("#.###").format(chapter.chapter_number.toDouble())
+            } else {
+                chapterName
+            },
+        )
 
         // Which source is actually being read. Merged manga borrow chapters from other sources and
         // fall back to yet others when one breaks mid-chapter, so without this the pages just
@@ -1527,7 +1619,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Moves the viewer to the given page [index]. It does nothing if the viewer is null or the
      * page is not found.
      */
-    private fun moveToPageIndex(index: Int, animated: Boolean = true, chapterChange: Boolean = false) {
+    fun moveToPageIndex(index: Int, animated: Boolean = true, chapterChange: Boolean = false) {
         val viewer = viewer ?: return
         val currentChapter = viewModel.getCurrentChapter() ?: return
         val page = currentChapter.pages?.getOrNull(index) ?: return
@@ -1550,6 +1642,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     fun onPageOffsetChanged(page: ReaderPage, fraction: Float) = viewModel.onPageOffsetChanged(page, fraction)
 
     fun onPageSelected(page: ReaderPage, hasExtraPage: Boolean) {
+        autoScroll.onPageSelected(page, hasExtraPage)
         viewModel.onPageSelected(page, hasExtraPage)
         val pages = page.chapter.pages ?: return
 
@@ -1586,6 +1679,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         val progress = page.index + if (hasExtraPage) 1 else 0
         // For a double page, show the last 2 pages as if it was the final part of the seekbar
         binding.readerNav.pageSeekbar.value = (if (progress == pages.lastIndex) progress else page.index).toFloat()
+        inkMenu?.setProgress((progress + 1f) / pages.size)
+        inkPage = page
+        inkMenu?.setPage(currentPage, totalPages)
     }
 
     /**
@@ -1663,8 +1759,26 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         } else {
             items
         }
-        MaterialMenuSheet(this, itemsWithTranslation) { _, item ->
+        val itemsWithBookmark = itemsWithTranslation + listOfNotNull(
+            MaterialMenuSheet.MenuSheetItem(
+                9,
+                R.drawable.ic_bookmark_border_24dp,
+                if (extraPage != null) MR.strings.bookmark_first_page else MR.strings.bookmark_page,
+            ),
+            extraPage?.let {
+                MaterialMenuSheet.MenuSheetItem(10, R.drawable.ic_bookmark_border_24dp, MR.strings.bookmark_second_page)
+            },
+        )
+        // One page only: double page mode never skips.
+        val itemsWithSkip = itemsWithBookmark + listOfNotNull(
+            MaterialMenuSheet.MenuSheetItem(11, R.drawable.ic_delete_24dp, MR.strings.always_skip_page)
+                .takeIf { extraPage == null },
+        )
+        MaterialMenuSheet(this, itemsWithSkip) { _, item ->
             when (item) {
+                11 -> alwaysSkipPage(page)
+                9 -> showPageBookmarkDialog(page)
+                10 -> extraPage?.let { showPageBookmarkDialog(it) }
                 0 -> shareImage(page)
                 1 -> saveImage(page)
                 2 -> showSetCoverPrompt(page)
@@ -1688,6 +1802,56 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }.show()
         if (binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
             binding.chaptersSheet.root.sheetBehavior?.collapse()
+        }
+    }
+
+    /** Remembers how [page] looks, so it and its copies in other chapters are passed over. */
+    private fun alwaysSkipPage(page: ReaderPage) {
+        val stream = page.stream?.takeIf { page.status is Page.State.Ready } ?: return
+        lifecycleScope.launchUI {
+            val file = withIOContext { SkippedPages(this@ReaderActivity).add(stream) }
+            if (file == null) {
+                toast(MR.strings.page_cannot_be_skipped)
+                return@launchUI
+            }
+            page.isSkipped = true
+            snackbar?.dismiss()
+            snackbar = binding.readerLayout.snack(MR.strings.page_will_be_skipped, Snackbar.LENGTH_LONG) {
+                setAction(MR.strings.undo) {
+                    file.delete()
+                    page.isSkipped = false
+                }
+            }
+        }
+    }
+
+    /** Saves [page] with an optional note, or edits and removes one saved before. */
+    private fun showPageBookmarkDialog(page: ReaderPage) {
+        // The picture is taken from the page, so it has to be there.
+        val stream = page.stream?.takeIf { page.status is Page.State.Ready } ?: return
+        val mangaId = viewModel.manga?.id ?: return
+        val url = page.chapter.chapter.url
+        lifecycleScope.launchUI {
+            val existing = withIOContext { pageBookmarks.get(mangaId, url, page.index) }
+            val bookmark = existing ?: PageBookmark(mangaId, url, page.index, "", System.currentTimeMillis())
+            var note = bookmark.note
+            val dialog = materialAlertDialog()
+                .setTitle(getString(MR.strings.page_, page.index + 1))
+                .setTextInput(hint = getString(MR.strings.page_note_hint), prefill = note) { note = it }
+                .setPositiveButton(AR.string.ok) { _, _ ->
+                    lifecycleScope.launchNonCancellableIO {
+                        pageBookmarks.insert(bookmark)
+                        pageBookmarks.updateNote(bookmark, note.trim())
+                        pageBookmarks.saveThumbnail(bookmark, stream)
+                    }
+                }
+                .setNegativeButton(AR.string.cancel, null)
+            if (existing != null) {
+                dialog.setNeutralButton(getString(MR.strings.remove)) { _, _ ->
+                    lifecycleScope.launchNonCancellableIO { pageBookmarks.delete(bookmark) }
+                }
+            }
+            dialog.show()
         }
     }
 

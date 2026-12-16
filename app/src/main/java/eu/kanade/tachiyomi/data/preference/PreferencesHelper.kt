@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.data.preference
 
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
-import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.core.preference.Preference
 import eu.kanade.tachiyomi.core.preference.PreferenceStore
@@ -71,9 +70,11 @@ class PreferencesHelper(val context: Context, val preferenceStore: PreferenceSto
 
     fun themeDarkAmoled() = preferenceStore.getBoolean(Keys.themeDarkAmoled, false)
 
-    private val supportsDynamic = DynamicColors.isDynamicColorAvailable()
-    fun lightTheme() = preferenceStore.getEnum(Keys.lightTheme, if (supportsDynamic) Themes.MONET else Themes.DEFAULT)
-    fun darkTheme() = preferenceStore.getEnum(Keys.darkTheme, if (supportsDynamic) Themes.MONET else Themes.DEFAULT)
+    /** The new look (ink, design A) on top of the colour theme; off keeps the old Material look. */
+    fun inkLook() = preferenceStore.getBoolean(Keys.inkLook, true)
+
+    fun lightTheme() = preferenceStore.getEnum(Keys.lightTheme, Themes.SUMI)
+    fun darkTheme() = preferenceStore.getEnum(Keys.darkTheme, Themes.SUMI)
 
     fun pageTransitions() = preferenceStore.getBoolean(Keys.enableTransitions, true)
 
@@ -261,6 +262,12 @@ class PreferencesHelper(val context: Context, val preferenceStore: PreferenceSto
     /** JSON object of chapter id to how far into its last read page the reader was (0..1). */
     fun readerPageOffsets() = preferenceStore.getString("reader_page_offsets", "{}")
 
+    /** JSON object of manga id to how many new chapters it takes to be notified. */
+    fun notifyThresholds() = preferenceStore.getString(Preference.appStateKey("notify_thresholds"), "{}")
+
+    /** JSON object of manga id to error message, from the last chapter update run. */
+    fun lastUpdateErrors() = preferenceStore.getString(Preference.appStateKey("last_update_errors"), "{}")
+
     /** Hour of the day the recommendations are rebuilt, or -1 for never. */
     fun recommendationHour() = preferenceStore.getInt("recommendation_hour", 3)
 
@@ -432,6 +439,9 @@ class PreferencesHelper(val context: Context, val preferenceStore: PreferenceSto
 
     // TODO: SourcePref
     fun extensionUpdatesCount() = preferenceStore.getInt("ext_updates_count", 0)
+
+    /** Sumi browse: the last global searches, newest first, one per line. */
+    fun inkRecentSearches() = preferenceStore.getString("ink_recent_global_searches", "")
 
     fun showUpdatedTime() = preferenceStore.getBoolean(Keys.showUpdatedTime, false)
 

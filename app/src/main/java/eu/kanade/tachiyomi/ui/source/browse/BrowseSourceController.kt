@@ -34,8 +34,17 @@ import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
+import eu.davidea.flexibleadapter.SelectableAdapter
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ActionMode
+import eu.kanade.tachiyomi.ui.source.BulkAddMode
+import eu.kanade.tachiyomi.util.addToLibrary
 import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.util.view.isInkStyle
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Color
+import android.content.res.ColorStateList
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.BrowseSourceControllerBinding
 import eu.kanade.tachiyomi.domain.manga.models.Manga
@@ -53,6 +62,7 @@ import karasu.presentation.recommendation.RecommendationTagsController
 import karasu.domain.recommendation.RecommendationFeedback
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.pkgName
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
@@ -158,6 +168,9 @@ open class BrowseSourceController(bundle: Bundle) :
      * Snackbar containing an error message when a request fails.
      */
     private var snack: Snackbar? = null
+
+    /** Set while picking several entries to add at once. */
+    private var selection: ActionMode? = null
 
     /**
      * Recycler view with the list of results.
@@ -293,6 +306,7 @@ open class BrowseSourceController(bundle: Bundle) :
             binding.btnGroupFilter.isChecked = isFiltered()
         }
         updatePopLatestIcons()
+        if (view.context.isInkStyle()) applyInkBar()
 
         activityBinding?.appBar?.y = 0f
         activityBinding?.appBar?.updateAppBarAfterY(recycler)
@@ -313,6 +327,7 @@ open class BrowseSourceController(bundle: Bundle) :
     }
 
     override fun onDestroyView(view: View) {
+        selection?.finish()
         adapter = null
         snack = null
         recycler = null
@@ -452,6 +467,7 @@ open class BrowseSourceController(bundle: Bundle) :
         menu.findItem(R.id.action_recommendation_rebuild).isVisible = presenter.source is RecommendationSource
         menu.findItem(R.id.action_releases_refresh).isVisible = presenter.source is ReleasesSource
         menu.findItem(R.id.action_releases_settings).isVisible = presenter.source is ReleasesSource
+        menu.findItem(R.id.action_select).isVisible = presenter.source !is ReleasesSource
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -477,6 +493,7 @@ open class BrowseSourceController(bundle: Bundle) :
                 router.pushController(RecommendationTagsController().withFadeTransaction())
             }
             R.id.action_source_settings -> openSourceSettings()
+            R.id.action_select -> startSelecting()
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -755,6 +772,8 @@ open class BrowseSourceController(bundle: Bundle) :
         val adapter = adapter ?: return
         hideProgressBar()
         if (page == 1) {
+            // Picks are positions: they mean nothing on a reloaded list.
+            selection?.finish()
             adapter.clear()
             resetProgressItem()
             (presenter.source as? RecommendationSource)?.let { window ->
@@ -832,9 +851,20 @@ open class BrowseSourceController(bundle: Bundle) :
             return activity!!.getString(MR.strings.no_results_found)
         }
 
+        val activity = activity!!
+        if (error is HttpException) {
+            // A status line people can read: "O site respondeu com erro 502 (Bad gateway)".
+            val reason = HttpErrorText.reason(error.code)
+            val said = if (reason != null) {
+                activity.getString(MR.strings.site_http_error_reason, error.code, reason)
+            } else {
+                activity.getString(MR.strings.site_http_error, error.code)
+            }
+            return "$said. ${activity.getString(MR.strings.check_site_in_web)}"
+        }
         return when {
             error.message == null -> ""
-            error.message!!.startsWith("HTTP error") -> "${error.message}: ${activity!!.getString(MR.strings.check_site_in_web)}"
+            error.message!!.startsWith("HTTP error") -> "${error.message}: ${activity.getString(MR.strings.check_site_in_web)}"
             else -> error.message!!
         }
     }
@@ -910,6 +940,35 @@ open class BrowseSourceController(bundle: Bundle) :
         presenter.filtersChanged = false
 
         presenter.restartPager("")
+    }
+
+    /**
+     * Sumi: the bar is the same raised hairline pill as the bottom navigation. The chosen button
+     * is marked by its red ink alone, with no filled block behind it.
+     */
+    private fun applyInkBar() {
+        val context = binding.root.context
+        binding.floatingBrowseBar.background = GradientDrawable().apply {
+            cornerRadius = 100.dpToPx.toFloat()
+            setColor(context.getResourceColor(R.attr.colorPrimaryVariant))
+            setStroke(1.dpToPx, context.getResourceColor(R.attr.colorOutlineVariant))
+        }
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val ink = ColorStateList(
+            states,
+            intArrayOf(
+                context.getResourceColor(R.attr.colorPrimary),
+                context.getResourceColor(R.attr.colorOnSurfaceVariant),
+            ),
+        )
+        listOf(binding.btnGroupPopular, binding.btnGroupLatest, binding.btnGroupFilter).forEach {
+            it.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            it.strokeWidth = 0
+            it.elevation = 0f
+            it.stateListAnimator = null
+            it.setTextColor(ink)
+            it.iconTint = ink
+        }
     }
 
     private fun updatePopLatestIcons() {
@@ -1000,6 +1059,10 @@ open class BrowseSourceController(bundle: Bundle) :
      */
     override fun onItemClick(view: View?, position: Int): Boolean {
         val item = adapter?.getItem(position) as? BrowseSourceItem ?: return false
+        if (selection != null) {
+            togglePick(position)
+            return false
+        }
         if (presenter.source is ReleasesSource) {
             // Not a manga of any source: its own page, with no chapters and nothing to track.
             router.pushController(ReleaseDetailsController(item.manga.url).withFadeTransaction())
@@ -1022,6 +1085,10 @@ open class BrowseSourceController(bundle: Bundle) :
      * @param position the position of the element clicked.
      */
     override fun onItemLongClick(position: Int) {
+        if (selection != null) {
+            togglePick(position)
+            return
+        }
         // Nothing to add to the library until a real source has it.
         if (presenter.source is ReleasesSource) {
             onItemClick(null, position)
@@ -1077,6 +1144,44 @@ open class BrowseSourceController(bundle: Bundle) :
                 view?.snack(if (ok) MR.strings.releases_refreshed else MR.strings.releases_refresh_failed)
                 if (ok) applyFilters()
             }
+        }
+    }
+
+    private fun startSelecting() {
+        val adapter = adapter ?: return
+        val view = view ?: return
+        adapter.mode = SelectableAdapter.Mode.MULTI
+        selection = (activity as? AppCompatActivity)?.startSupportActionMode(
+            BulkAddMode(view, { adapter.selectedItemCount }, ::addPicks) {
+                selection = null
+                adapter.clearSelection()
+                adapter.mode = SelectableAdapter.Mode.IDLE
+                adapter.notifyDataSetChanged()
+            },
+        )
+    }
+
+    private fun togglePick(position: Int) {
+        adapter?.toggleSelection(position)
+        adapter?.notifyItemChanged(position)
+        selection?.invalidate()
+    }
+
+    private fun addPicks() {
+        val adapter = adapter ?: return
+        val activity = activity ?: return
+        val picks = adapter.selectedPositions.mapNotNull { (adapter.getItem(it) as? BrowseSourceItem)?.manga }
+        viewScope.launchIO {
+            picks.addToLibrary(
+                activity,
+                onAdded = { added ->
+                    this@BrowseSourceController.adapter?.notifyDataSetChanged()
+                    view?.snack(MR.strings.added_to_library)
+                    val window = presenter.source as? RecommendationSource ?: return@addToLibrary
+                    added.forEach { window.feedback(it.source, it.url, RecommendationFeedback.Kind.ADDED) }
+                },
+                onMoved = { this@BrowseSourceController.adapter?.notifyDataSetChanged() },
+            )
         }
     }
 

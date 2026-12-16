@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga.merge
 
+import eu.kanade.tachiyomi.util.view.showInk
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.res.ColorStateList
@@ -14,8 +15,12 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
+import eu.kanade.tachiyomi.util.view.InkGroupCards
+import eu.kanade.tachiyomi.util.view.inkCardOnSheetColor
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import java.util.Collections
 import karasu.i18n.MR
 import karasu.util.lang.getString
@@ -55,6 +60,11 @@ fun Activity.showMergedSourcesDialog(
     val recycler = RecyclerView(this).apply {
         layoutManager = LinearLayoutManager(this@showMergedSourcesDialog)
         this.adapter = adapter
+        // Design A: the merged sources sit on one raised card with hairlines between them.
+        if (isInkStyle()) {
+            addItemDecoration(InkGroupCards(context, context.inkCardOnSheetColor()) { _, _ -> false })
+            setPadding(0, 8.dpToPx, 0, 0)
+        }
     }
     adapter.touchHelper = ItemTouchHelper(adapter.dragCallback).also { it.attachToRecyclerView(recycler) }
 
@@ -148,7 +158,7 @@ private class MergedSourcesAdapter(
                     }
                     true
                 }
-            }.show()
+            }.showInk(more, Gravity.END)
         }
         // Drag starts the moment the handle is touched, so reordering never waits on a long press.
         handle.setOnTouchListener { _, event ->

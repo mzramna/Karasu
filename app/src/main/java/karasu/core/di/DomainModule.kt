@@ -1,5 +1,10 @@
 package karasu.core.di
 
+import eu.kanade.tachiyomi.extension.ExtensionManager
+import karasu.domain.manga.interactor.SetExcludedScanlators
+import karasu.domain.manga.interactor.GetExcludedScanlators
+import karasu.domain.manga.ExcludedScanlatorsRepository
+import karasu.data.manga.ExcludedScanlatorsRepositoryImpl
 import eu.kanade.tachiyomi.source.MergedSourceFallback
 import eu.kanade.tachiyomi.util.chapter.MergedSourceSync
 import android.app.Application
@@ -9,10 +14,19 @@ import karasu.data.chapter.ChapterRepositoryImpl
 import karasu.data.extension.repo.ExtensionRepoRepositoryImpl
 import karasu.data.history.HistoryRepositoryImpl
 import karasu.data.koreader.KoreaderApi
+import karasu.data.koreader.YatagarasuSyncServer
+import karasu.data.suwayomi.SuwayomiSyncServer
+import karasu.domain.koreader.KoreaderPreferences
+import karasu.domain.suwayomi.ServerPreferences
+import karasu.domain.sync.SyncServers
+import karasu.domain.sync.interactor.SyncLibrary
 import karasu.data.library.custom.CustomMangaRepositoryImpl
 import karasu.data.manga.MangaRepositoryImpl
 import karasu.data.manga.failures.MangaUpdateFailureRepositoryImpl
 import karasu.data.manga.merged.MergedMangaRepositoryImpl
+import karasu.data.sync.ServerChapterDownloader
+import karasu.data.suwayomi.ServerReachability
+import karasu.data.suwayomi.ServerSyncApi
 import karasu.data.source.browse.filter.SavedSearchRepositoryImpl
 import karasu.data.track.TrackRepositoryImpl
 import karasu.domain.category.CategoryRepository
@@ -42,7 +56,6 @@ import karasu.domain.history.interactor.GetHistory
 import karasu.domain.history.interactor.UpsertHistory
 import karasu.domain.koreader.interactor.PrepareShelfCbz
 import karasu.domain.koreader.interactor.SyncKoreaderShelf
-import karasu.domain.koreader.interactor.SyncYatagarasuLibrary
 import karasu.domain.library.custom.CustomMangaRepository
 import karasu.domain.library.custom.interactor.CreateCustomManga
 import karasu.domain.library.custom.interactor.DeleteCustomManga
@@ -75,6 +88,7 @@ import karasu.domain.manga.merged.MergedMangaRepository
 import karasu.domain.manga.merged.interactor.MergedSourceHealth
 import karasu.domain.manga.merged.interactor.MergedSources
 import karasu.domain.recents.interactor.GetRecents
+import karasu.domain.operations.OperationLog
 import karasu.domain.source.browse.filter.FilterSerializer
 import karasu.domain.source.browse.filter.SavedSearchRepository
 import karasu.domain.source.browse.filter.interactor.DeleteSavedSearch
@@ -92,19 +106,39 @@ fun domainModule() = module {
     factory { BuildRuleInputs(get(), get(), get(), get(), get(), get(), get()) }
     factory { PrepareShelfCbz(get(), get()) }
     factory { SyncKoreaderShelf(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    factory { SyncYatagarasuLibrary(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+
+    // The sync servers: Yatagarasu and Suwayomi, both behind the same SyncServer, synced by the same SyncLibrary.
+    // One reachability and one transport for Suwayomi: the last-good-address memory and the
+    // "server is down, stop asking" back-off are only worth anything when everyone shares them.
+    single { ServerReachability().also { it.attach(get<Application>()) } }
+    single { ServerSyncApi.create(get(), get(), get()) }
+    single { YatagarasuSyncServer(get(), get()) }
+    single { SuwayomiSyncServer(get(), get()) }
+    single { SyncServers(listOf(get<YatagarasuSyncServer>(), get<SuwayomiSyncServer>())) }
+    single { ServerChapterDownloader(get()) }
+    single {
+        val yatagarasu = get<KoreaderPreferences>()
+        val suwayomi = get<ServerPreferences>()
+        OperationLog(get(), { yatagarasu.isUsable() || suwayomi.isUsable() })
+    }
+    factory {
+        SyncLibrary(
+            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get<ExtensionManager>(),
+            get(), get(), get(), get(), get(), get(),
+        )
+    }
 
     single<CategoryRepository> { CategoryRepositoryImpl(get()) }
     factory { ApplyCategoryRules(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    factory { DeleteCategories(get()) }
+    factory { DeleteCategories(get(), get()) }
     factory { GetCategories(get()) }
-    factory { InsertCategories(get()) }
-    factory { UpdateCategories(get()) }
+    factory { InsertCategories(get(), get()) }
+    factory { UpdateCategories(get(), get()) }
     factory { TransferCategoryRules(get(), get()) }
 
     single<ExtensionRepoRepository> { ExtensionRepoRepositoryImpl(get()) }
-    factory { CreateExtensionRepo(get()) }
-    factory { DeleteExtensionRepo(get()) }
+    factory { CreateExtensionRepo(get(), get()) }
+    factory { DeleteExtensionRepo(get(), get()) }
     factory { GetExtensionRepo(get()) }
     factory { ReplaceExtensionRepo(get()) }
     factory { UpdateExtensionRepo(get(), get()) }
@@ -117,6 +151,8 @@ fun domainModule() = module {
 
     single<MangaRepository> { MangaRepositoryImpl(get()) }
     factory { GetManga(get()) }
+    factory { karasu.domain.manga.duplicates.FindDuplicates(get(), get(), get()) }
+    factory { karasu.domain.manga.duplicates.MergeLibraryEntries(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     factory { GetLibraryManga(get(), get(), get()) }
     factory { InsertManga(get()) }
     factory { UpdateManga(get()) }
@@ -148,24 +184,28 @@ fun domainModule() = module {
     single<MergedMangaRepository> { MergedMangaRepositoryImpl(get()) }
     // Both hold a cache that only pays off — and, for MergedSources, only invalidates correctly —
     // when every caller shares the one instance.
-    single { MergedSources(get()) }
+    single { MergedSources(get(), get()) }
     single { MergedSourceFallback(get(), get(), get(), get()) }
     // Holds what the last sync learned about each merge, so it can't be per-injection either.
     single { MergedSourceHealth(get(), get(), get(), get()) }
     factory { MergedSourceSync(get(), get(), get(), get(), get(), get()) }
 
-    factory { SetMangaCategories(get()) }
+    single<ExcludedScanlatorsRepository> { ExcludedScanlatorsRepositoryImpl(get()) }
+    factory { GetExcludedScanlators(get()) }
+    factory { SetExcludedScanlators(get()) }
+
+    factory { SetMangaCategories(get(), get(), get()) }
 
     single<ChapterRepository> { ChapterRepositoryImpl(get()) }
     factory { DeleteChapter(get()) }
     factory { GetAvailableScanlators(get()) }
-    factory { GetChapter(get(), get(), get(), get()) }
+    factory { GetChapter(get(), get(), get(), get(), get(), get()) }
     factory { InsertChapter(get()) }
-    factory { UpdateChapter(get()) }
+    factory { UpdateChapter(get(), get()) }
 
     single<HistoryRepository> { HistoryRepositoryImpl(get()) }
     factory { GetHistory(get()) }
-    factory { UpsertHistory(get()) }
+    factory { UpsertHistory(get(), get()) }
 
     factory { GetRecents(get(), get()) }
 

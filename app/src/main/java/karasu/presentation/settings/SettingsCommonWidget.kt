@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -27,9 +28,11 @@ import uy.kohesive.injekt.injectLazy
 import karasu.presentation.AppBarType
 import karasu.presentation.KarasuScaffold
 import karasu.presentation.component.Gap
+import karasu.presentation.component.ink.InkCardRow
 import karasu.presentation.component.preference.Preference
 import karasu.presentation.component.preference.PreferenceItem
 import karasu.presentation.component.preference.widget.PreferenceGroupHeader
+import karasu.presentation.theme.LocalInkStyle
 import karasu.presentation.core.JayAppBarScrollBehavior
 import karasu.presentation.core.drawVerticalScrollbar
 import karasu.presentation.core.enterAlwaysCollapsedAppBarScrollBehavior
@@ -112,6 +115,7 @@ fun PreferenceScreen(
         }
     }
 
+    val ink = LocalInkStyle.current
     LazyColumn(
         modifier = modifier.drawVerticalScrollbar(listState),
         contentPadding = contentPadding,
@@ -127,8 +131,14 @@ fun PreferenceScreen(
                             PreferenceGroupHeader(title = preference.title)
                         }
                     }
-                    items(preference.preferenceItems) { item ->
-                        PreferenceItem(item = item, highlightKey = highlightKey)
+                    // On the ink cards a hidden row (a disabled one) still drew its hairline, so the
+                    // rows around it showed two, and a hidden last row left the card's bottom
+                    // square: the cards count only the rows that show.
+                    val rows = if (ink) preference.preferenceItems.filter { it.enabled } else preference.preferenceItems
+                    itemsIndexed(rows) { index, item ->
+                        InkCardRow(index = index, lastIndex = rows.lastIndex) {
+                            PreferenceItem(item = item, highlightKey = highlightKey)
+                        }
                     }
                     item {
                         if (i < items.lastIndex) {
@@ -137,7 +147,15 @@ fun PreferenceScreen(
                     }
                 }
                 is Preference.PreferenceItem<*> -> item {
-                    PreferenceItem(item = preference, highlightKey = highlightKey)
+                    // Loose rows (not in a group) share a card with the loose rows next to them.
+                    val runStart = (i downTo 0).takeWhile { items[it] is Preference.PreferenceItem<*> }.last()
+                    val runEnd = (i..items.lastIndex).takeWhile { items[it] is Preference.PreferenceItem<*> }.last()
+                    Column {
+                        InkCardRow(index = i - runStart, lastIndex = runEnd - runStart) {
+                            PreferenceItem(item = preference, highlightKey = highlightKey)
+                        }
+                        if (i == runEnd && i < items.lastIndex && LocalInkStyle.current) Gap(height = 12.dp)
+                    }
                 }
             }
         }

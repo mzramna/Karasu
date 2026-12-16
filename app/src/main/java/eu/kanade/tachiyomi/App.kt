@@ -15,7 +15,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Looper
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
@@ -153,9 +152,8 @@ open class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.F
             .onEach { ImageUtil.hardwareBitmapThreshold = it }
             .launchIn(scope)
 
-        scope.launchIO {
-            with(TachiyomiWidgetManager()) { this@App.init() }
-        }
+        // Redraws the widgets now and again whenever the theme changes, so they match the app.
+        TachiyomiWidgetManager.watchTheme(this, scope, preferences)
 
         // The release estimator changed since these estimates were written: redo them once.
         if (preferences.releaseEstimateVersion().get() != ReleaseEstimate.ESTIMATOR_VERSION) {
@@ -253,7 +251,8 @@ open class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.F
     override fun getPackageName(): String {
         try {
             // Override the value passed as X-Requested-With in WebView requests
-            val stackTrace = Looper.getMainLooper().thread.stackTrace
+            // Of the asking thread: another thread asking while Chromium is on the main one must get the real name.
+            val stackTrace = Thread.currentThread().stackTrace
             val isChromiumCall = stackTrace.any { trace ->
                 trace.className.lowercase() in setOf("org.chromium.base.buildinfo", "org.chromium.base.apkinfo") &&
                     trace.methodName.lowercase() in setOf("getall", "getpackagename", "<init>")

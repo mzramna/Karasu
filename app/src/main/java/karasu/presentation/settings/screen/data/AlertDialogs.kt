@@ -1,22 +1,27 @@
 package karasu.presentation.settings.screen.data
 
+import karasu.presentation.component.ink.InkAlertDialog
 import android.content.Context
 import android.net.Uri
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hippo.unifile.UniFile
 import dev.icerock.moko.resources.compose.stringResource
+import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator.Results
 import eu.kanade.tachiyomi.data.backup.create.BackupCreatorJob
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
@@ -32,10 +38,17 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.util.system.toast
 import karasu.domain.DialogHostState
-import karasu.domain.koreader.models.RemoteBackupInfo
+import karasu.domain.sync.models.RemoteBackupInfo
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import karasu.domain.sync.SyncServers
 import karasu.i18n.MR
 import karasu.presentation.component.LabeledCheckbox
-import kotlin.coroutines.resume
+import karasu.util.lang.getString
 import android.R as AR
 
 suspend fun DialogHostState.awaitRestoreBackup(
@@ -61,7 +74,7 @@ suspend fun DialogHostState.awaitRestoreBackup(
             }"
         }
 
-        AlertDialog(
+        InkAlertDialog(
             onDismissRequest = { cont.cancel() },
             confirmButton = {
                 TextButton(
@@ -83,7 +96,7 @@ suspend fun DialogHostState.awaitRestoreBackup(
             text = { Text(text = message) },
         )
     } else {
-        AlertDialog(
+        InkAlertDialog(
             onDismissRequest = { cont.cancel() },
             confirmButton = {
                 TextButton(onClick = { cont.cancel() }) {
@@ -101,15 +114,18 @@ suspend fun DialogHostState.awaitCreateBackup(
     uri: Uri,
 ): Unit = dialog { cont ->
     var options by mutableStateOf(BackupOptions())
+    // Only offered when a server that keeps backups is set up, so a person who never set one up never sees it.
+    val canUpload = remember { Injekt.get<SyncServers>().configured().any { it.canUploadBackups } }
+    var upload by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    InkAlertDialog(
         onDismissRequest = { cont.cancel() },
         confirmButton = {
             TextButton(onClick = {
                 val actualUri =
                     UniFile.fromUri(context, uri)?.createFile(Backup.getBackupFilename())?.uri ?: return@TextButton
                 context.toast(MR.strings.creating_backup)
-                BackupCreatorJob.startNow(context, actualUri, options)
+                BackupCreatorJob.startNow(context, actualUri, options, uploadToServer = canUpload && upload)
                 cont.cancel()
             }) {
                 Text(stringResource(MR.strings.create))
@@ -135,6 +151,15 @@ suspend fun DialogHostState.awaitCreateBackup(
                             )
                         }
                     }
+                    if (canUpload) {
+                        item {
+                            LabeledCheckbox(
+                                label = stringResource(MR.strings.suwayomi_backup_also_upload),
+                                checked = upload,
+                                onCheckedChange = { upload = it },
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -145,7 +170,7 @@ suspend fun DialogHostState.awaitSelectRemoteBackup(
     context: Context,
     backups: List<RemoteBackupInfo>,
 ): RemoteBackupInfo? = dialog { cont ->
-    AlertDialog(
+    InkAlertDialog(
         onDismissRequest = { if (cont.isActive) cont.resume(null) },
         confirmButton = {
             TextButton(onClick = { if (cont.isActive) cont.resume(null) }) {

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Help
 import androidx.compose.material3.MultiChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -56,11 +55,10 @@ import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import karasu.data.koreader.KoreaderApi
 import karasu.domain.backup.BackupPreferences
 import karasu.domain.category.interactor.TransferCategoryRules
-import karasu.domain.koreader.KoreaderPreferences
 import karasu.domain.storage.StorageManager
+import karasu.domain.sync.SyncServers
 import karasu.domain.storage.StoragePreferences
 import karasu.i18n.MR
 import karasu.presentation.component.ToolTipButton
@@ -76,6 +74,7 @@ import karasu.presentation.settings.screen.data.awaitSelectRemoteBackup
 import karasu.presentation.settings.screen.data.storageLocationPicker
 import karasu.util.lang.getString
 import java.io.File
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 
 object SettingsDataScreen : ComposableSettings() {
 
@@ -90,7 +89,7 @@ object SettingsDataScreen : ComposableSettings() {
 
         ToolTipButton(
             toolTipLabel = stringResource(MR.strings.help),
-            icon = Icons.AutoMirrored.Outlined.Help,
+            icon = Icons.AutoMirrored.Outlined.HelpOutline,
             buttonClicked = { context.openInBrowser(BACKUPS_HELP_URL) },
         )
     }
@@ -221,8 +220,6 @@ object SettingsDataScreen : ComposableSettings() {
         val alertDialog = LocalDialogHostState.currentOrThrow
         val extensionManager = remember { Injekt.get<ExtensionManager>() }
         val storageManager = remember { Injekt.get<StorageManager>() }
-        val koreaderApi = remember { Injekt.get<KoreaderApi>() }
-        val koreaderPreferences = remember { Injekt.get<KoreaderPreferences>() }
 
         val chooseBackup = rememberLauncherForActivityResult(
             object : ActivityResultContracts.GetContent() {
@@ -252,132 +249,135 @@ object SettingsDataScreen : ComposableSettings() {
 
         val backupInterval by backupPreferences.backupInterval().collectAsState()
         val lastAutoBackup by backupPreferences.lastAutoBackupTimestamp().collectAsState()
-        val serverUrl by koreaderPreferences.serverUrl().collectAsState()
-        val fallbackUrl by koreaderPreferences.fallbackServerUrl().collectAsState()
-        val isYatagarasuConfigured = remember(serverUrl, fallbackUrl) { koreaderApi.isConfigured }
-
-        val remoteBackupItems = if (isYatagarasuConfigured) {
-            listOf(
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(MR.strings.yata_backup_restore),
-                    subtitle = stringResource(MR.strings.yata_backup_restore_summary),
-                    onClick = {
-                        if (BackupRestoreJob.isRunning(context)) {
-                            context.toast(MR.strings.restore_in_progress)
-                        } else {
-                            if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
-                                context.toast(MR.strings.restore_miui_warning, Toast.LENGTH_LONG)
-                            }
-                            scope.launchIO {
-                                val backups = try {
-                                    koreaderApi.listBackups().sortedByDescending { it.createdAt }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    withUIContext {
-                                        context.toast(
-                                            context.getString(
-                                                MR.strings.koreader_connection_failed,
-                                                e.messageOrType(),
-                                            ),
-                                        )
-                                    }
-                                    return@launchIO
+        // Every server with an address offers its backups here; only those that keep uploads offer "upload now".
+        // Read on every composition on purpose: the servers are set up on other screens.
+        val remoteBackupItems = remember { Injekt.get<SyncServers>() }.configured().flatMap { server ->
+            buildList {
+                add(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.yata_backup_restore) + " · " + server.kind.displayName,
+                        subtitle = stringResource(MR.strings.yata_backup_restore_summary),
+                        onClick = {
+                            if (BackupRestoreJob.isRunning(context)) {
+                                context.toast(MR.strings.restore_in_progress)
+                            } else {
+                                if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
+                                    context.toast(MR.strings.restore_miui_warning, Toast.LENGTH_LONG)
                                 }
-
-                                if (backups.isEmpty()) {
-                                    withUIContext { context.toast(MR.strings.yata_backup_remote_empty) }
-                                    return@launchIO
-                                }
-
-                                val selected = withUIContext {
-                                    alertDialog.awaitSelectRemoteBackup(
-                                        context = context,
-                                        backups = backups,
-                                    )
-                                } ?: return@launchIO
-
-                                scope.launch { extensionManager.getExtensionUpdates(true) }
-                                withUIContext { context.toast(MR.strings.yata_backup_downloading) }
-
-                                val tempFile = try {
-                                    val safeName = selected.name
-                                        .ifBlank { "${selected.id}.tachibk" }
-                                        .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                                    val file = File(context.cacheDir, "yata_restore_$safeName")
-                                    val uniFile = UniFile.fromFile(file)
-                                        ?: error("Could not create temporary backup file")
-                                    koreaderApi.downloadBackup(selected.id, uniFile)
-                                    file
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    withUIContext {
-                                        context.toast(
-                                            context.getString(
-                                                MR.strings.koreader_connection_failed,
-                                                e.messageOrType(),
-                                            ),
-                                        )
-                                    }
-                                    return@launchIO
-                                }
-
-                                val tempUri = Uri.fromFile(tempFile)
-                                val results = try {
-                                    Pair(BackupFileValidator().validate(context, tempUri), null)
-                                } catch (e: Exception) {
-                                    Pair(null, e)
-                                }
-
-                                withUIContext {
-                                    alertDialog.awaitRestoreBackup(
-                                        context = context,
-                                        uri = tempUri,
-                                        pair = results,
-                                    )
-                                }
-                            }
-                        }
-                    },
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(MR.strings.yata_backup_upload_now),
-                    subtitle = stringResource(MR.strings.yata_backup_upload_summary),
-                    onClick = {
-                        scope.launchIO {
-                            val message = try {
-                                val backupsDir = storageManager.getBackupsDirectory()
-                                val latest = backupsDir?.listFiles()
-                                    .orEmpty()
-                                    .filter {
-                                        it.isFile && (
-                                            it.name?.endsWith(".tachibk") == true ||
-                                                it.name?.endsWith(".proto.gz") == true
+                                scope.launchIO {
+                                    val backups = try {
+                                        server.listBackups().sortedByDescending { it.createdAt }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        withUIContext {
+                                            context.toast(
+                                                context.getString(
+                                                    MR.strings.koreader_connection_failed,
+                                                    e.messageOrType(),
+                                                ),
                                             )
+                                        }
+                                        return@launchIO
                                     }
-                                    .maxByOrNull { it.lastModified() }
-                                if (latest == null) {
-                                    MR.strings.yata_backup_none_found.getString(context)
-                                } else {
-                                    val info = koreaderApi.uploadBackup(latest, latest.name ?: "karasu.tachibk")
-                                    context.getString(MR.strings.yata_backup_uploaded, info.name)
+
+                                    if (backups.isEmpty()) {
+                                        withUIContext { context.toast(MR.strings.yata_backup_remote_empty) }
+                                        return@launchIO
+                                    }
+
+                                    val selected = withUIContext {
+                                        alertDialog.awaitSelectRemoteBackup(
+                                            context = context,
+                                            backups = backups,
+                                        )
+                                    } ?: return@launchIO
+
+                                    scope.launch { extensionManager.getExtensionUpdates(true) }
+                                    withUIContext { context.toast(MR.strings.yata_backup_downloading) }
+
+                                    val tempFile = try {
+                                        val safeName = selected.name
+                                            .ifBlank { "${selected.id}.tachibk" }
+                                            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                        val file = File(context.cacheDir, "server_restore_$safeName")
+                                        val uniFile = UniFile.fromFile(file)
+                                            ?: error("Could not create temporary backup file")
+                                        server.downloadBackup(selected.id, uniFile)
+                                        file
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        withUIContext {
+                                            context.toast(
+                                                context.getString(
+                                                    MR.strings.koreader_connection_failed,
+                                                    e.messageOrType(),
+                                                ),
+                                            )
+                                        }
+                                        return@launchIO
+                                    }
+
+                                    val tempUri = Uri.fromFile(tempFile)
+                                    val results = try {
+                                        Pair(BackupFileValidator().validate(context, tempUri), null)
+                                    } catch (e: Exception) {
+                                        Pair(null, e)
+                                    }
+
+                                    withUIContext {
+                                        alertDialog.awaitRestoreBackup(
+                                            context = context,
+                                            uri = tempUri,
+                                            pair = results,
+                                        )
+                                    }
                                 }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                context.getString(
-                                    MR.strings.koreader_connection_failed,
-                                    e.messageOrType(),
-                                )
                             }
-                            withUIContext { context.toast(message) }
-                        }
-                    },
-                ),
-            )
-        } else {
-            emptyList()
+                        },
+                    )
+                )
+                if (server.canUploadBackups) {
+                    add(
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(MR.strings.yata_backup_upload_now) + " · " + server.kind.displayName,
+                            subtitle = stringResource(MR.strings.yata_backup_upload_summary),
+                            onClick = {
+                                scope.launchIO {
+                                    val message = try {
+                                        val backupsDir = storageManager.getBackupsDirectory()
+                                        val latest = backupsDir?.listFiles()
+                                            .orEmpty()
+                                            .filter {
+                                                it.isFile && (
+                                                    it.name?.endsWith(".tachibk") == true ||
+                                                        it.name?.endsWith(".proto.gz") == true
+                                                    )
+                                            }
+                                            .maxByOrNull { it.lastModified() }
+                                        if (latest == null) {
+                                            MR.strings.yata_backup_none_found.getString(context)
+                                        } else {
+                                            val name = latest.name ?: "karasu.tachibk"
+                                            server.uploadBackup(latest, name)
+                                            context.getString(MR.strings.yata_backup_uploaded, name)
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        context.getString(
+                                            MR.strings.koreader_connection_failed,
+                                            e.messageOrType(),
+                                        )
+                                    }
+                                    withUIContext { context.toast(message) }
+                                }
+                            },
+                        )
+                    )
+                }
+            }
         }
 
         return Preference.PreferenceGroup(

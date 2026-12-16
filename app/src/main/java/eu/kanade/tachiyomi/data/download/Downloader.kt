@@ -38,7 +38,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
@@ -67,6 +69,7 @@ import karasu.core.archive.ZipWriter
 import karasu.core.metadata.COMIC_INFO_FILE
 import karasu.core.metadata.ComicInfo
 import karasu.core.metadata.getComicInfo
+import karasu.data.sync.ServerChapterDownloader
 import karasu.domain.category.interactor.GetCategories
 import karasu.domain.download.DownloadPreferences
 import karasu.domain.translation.TranslationPreferences
@@ -93,8 +96,7 @@ class Downloader(
     private val mergedSourceFallback: MergedSourceFallback by injectLazy()
     private val translationPreferences: TranslationPreferences by injectLazy()
     private val translationManager: TranslationManager by injectLazy()
-    private val koreaderPreferences: karasu.domain.koreader.KoreaderPreferences by injectLazy()
-    private val koreaderApi: karasu.data.koreader.KoreaderApi by injectLazy()
+    private val serverChapterDownloader: ServerChapterDownloader by injectLazy()
 
     /**
      * Store for persisting downloads across restarts.
@@ -380,11 +382,23 @@ class Downloader(
         }
         val chapterDirname = provider.getChapterDirName(download.chapter, includeId = downloadPreferences.downloadWithId().get())
 
-        // Companion fast-path: stream the CBZ straight from Yatagarasu (or Suwayomi via Yatagarasu)
-        // over LAN/Tailscale before touching the internet source. Transparently falls back to web
-        // when the server does not have the chapter or is unreachable.
-        if (tryDownloadFromCompanion(download, mangaDir, chapterDirname)) {
-            return
+        // A chapter a sync server (Yatagarasu or Suwayomi) already has is copied from it instead of
+        // re-downloaded. Any failure returns false and the download carries on from the source as usual.
+        if (serverChapterDownloader.isActive()) {
+            download.status = Download.State.DOWNLOADING
+            val copied = serverChapterDownloader.tryFetch(
+                download.manga,
+                download.chapter,
+                mangaDir,
+                chapterDirname,
+                preferences.saveChaptersAsCBZ().get(),
+            )
+            if (copied) {
+                cache.addChapter(chapterDirname, mangaDir, download.manga)
+                download.status = Download.State.DOWNLOADED
+                translateAfterDownload(download)
+                return
+            }
         }
 
         val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
@@ -465,18 +479,7 @@ class Downloader(
 
             download.status = Download.State.DOWNLOADED
 
-            if (translationPreferences.autoTranslateAfterDownload().get()) {
-                val metered = context.connectivityManager.isActiveNetworkMetered
-                if (metered && translationPreferences.autoTranslateOnlyUnmetered().get()) {
-                    // Not dropped: translated as soon as there is Wi-Fi.
-                    download.chapter.id?.let { PendingTranslationJob.add(context, it) }
-                } else {
-                    // `source` may have moved to whichever merged source served the pages; the
-                    // translation is filed under the manga being read and its own source, which
-                    // is also where `findChapterDir` will look for what was just downloaded.
-                    translationManager.translateChapter(download.manga, download.chapter, download.source)
-                }
-            }
+            translateAfterDownload(download)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             // If the page list threw, it will resume here
@@ -486,59 +489,18 @@ class Downloader(
         }
     }
 
-    /**
-     * Attempts to stream the chapter CBZ directly from Yatagarasu (or Suwayomi via Yatagarasu).
-     * Returns true when the chapter is completely stored and cached locally; false triggers a
-     * transparent fallback to downloading pages from the internet source.
-     */
-    private suspend fun tryDownloadFromCompanion(
-        download: Download,
-        mangaDir: UniFile,
-        chapterDirname: String,
-    ): Boolean {
-        if (!koreaderPreferences.preferServerDownloads().get() || !koreaderApi.isConfigured) {
-            return false
-        }
-        val tmpName = "$chapterDirname.cbz.tmp"
-        val finalName = "$chapterDirname.cbz"
-        val tmpFile = mangaDir.createFile(tmpName) ?: return false
-        return try {
-            download.status = Download.State.DOWNLOADING
-            val fetched = koreaderApi.downloadChapterCbz(
-                sourceId = download.manga.source,
-                mangaUrl = download.manga.url,
-                chapterUrl = download.chapter.url,
-                acquire = koreaderPreferences.acquireViaServer().get(),
-                destFile = tmpFile,
-            )
-            if (!fetched) {
-                tmpFile.delete()
-                return false
+    private suspend fun translateAfterDownload(download: Download) {
+        if (translationPreferences.autoTranslateAfterDownload().get()) {
+            val metered = context.connectivityManager.isActiveNetworkMetered
+            if (metered && translationPreferences.autoTranslateOnlyUnmetered().get()) {
+                // Not dropped: translated as soon as there is Wi-Fi.
+                download.chapter.id?.let { PendingTranslationJob.add(context, it) }
+            } else {
+                // `source` may have moved to whichever merged source served the pages; the
+                // translation is filed under the manga being read and its own source, which
+                // is also where `findChapterDir` will look for what was just downloaded.
+                translationManager.translateChapter(download.manga, download.chapter, download.source)
             }
-            mangaDir.findFile(finalName)?.delete()
-            if (!tmpFile.renameTo(finalName)) {
-                tmpFile.delete()
-                return false
-            }
-            cache.addChapter(chapterDirname, mangaDir, download.manga)
-            download.status = Download.State.DOWNLOADED
-            if (translationPreferences.autoTranslateAfterDownload().get()) {
-                val metered = context.connectivityManager.isActiveNetworkMetered
-                if (metered && translationPreferences.autoTranslateOnlyUnmetered().get()) {
-                    download.chapter.id?.let { PendingTranslationJob.add(context, it) }
-                } else {
-                    translationManager.translateChapter(download.manga, download.chapter, download.source)
-                }
-            }
-            Logger.i { "Downloaded ${download.chapter.name} directly from Yatagarasu companion" }
-            true
-        } catch (e: CancellationException) {
-            tmpFile.delete()
-            throw e
-        } catch (e: Exception) {
-            tmpFile.delete()
-            Logger.w(e) { "Companion CBZ download failed for ${download.chapter.name}, falling back to source" }
-            false
         }
     }
 
@@ -571,6 +533,7 @@ class Downloader(
                             page.imageUrl = flow { emit(source.getImageUrl(page)) }.retryWithBackoff().first()
                         } catch (e: Throwable) {
                             if (e is CancellationException) throw e
+                            currentCoroutineContext().ensureActive()
                             page.status = Page.State.Error
                         }
                     }
@@ -661,6 +624,8 @@ class Downloader(
             page.status = Page.State.Ready
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
+            // A cancelled image call fails its read with an IOException: that's no page error
+            currentCoroutineContext().ensureActive()
             // Mark this page as error and allow to download the remaining
             page.progress = 0
             page.status = Page.State.Error

@@ -29,10 +29,11 @@ import eu.kanade.tachiyomi.util.system.workManager
 import java.util.concurrent.TimeUnit
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import karasu.data.koreader.KoreaderApi
 import karasu.domain.backup.BackupPreferences
-import karasu.domain.koreader.KoreaderPreferences
+import karasu.domain.sync.SyncServers
 import karasu.domain.storage.StorageManager
+import karasu.i18n.MR
+import karasu.util.lang.getString
 import kotlinx.coroutines.CancellationException
 
 class BackupCreatorJob(private val context: Context, workerParams: WorkerParameters) :
@@ -58,19 +59,7 @@ class BackupCreatorJob(private val context: Context, workerParams: WorkerParamet
             val location = BackupCreator(context).createBackup(uri, options, isAutoBackup)
             val createdFile = UniFile.fromUri(context, location.toUri())
             if (!isAutoBackup && createdFile != null) notifier.showBackupComplete(createdFile)
-            if (createdFile != null) {
-                val koreaderApi = Injekt.get<KoreaderApi>()
-                val koreaderPreferences = Injekt.get<KoreaderPreferences>()
-                if (koreaderApi.isConfigured && koreaderPreferences.autoUploadBackups().get()) {
-                    try {
-                        koreaderApi.uploadBackup(createdFile, createdFile.name ?: "karasu.tachibk")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(e) { "Failed to auto-upload backup to Yatagarasu" }
-                    }
-                }
-            }
+            if (createdFile != null) uploadToServers(createdFile, isAutoBackup)
             Result.success()
         } catch (e: CancellationException) {
             throw e
@@ -81,6 +70,31 @@ class BackupCreatorJob(private val context: Context, workerParams: WorkerParamet
         } finally {
             context.notificationManager.cancel(Notifications.ID_BACKUP_PROGRESS)
         }
+    }
+
+    /**
+     * Sends the backup to every server that keeps backups: automatic backups follow each server's setting, a manual
+     * one the box ticked when it was created. The local backup is already safe by the time this runs, so a failed
+     * upload never fails the job: it is reported for a manual backup (the person is waiting for it) and only logged
+     * for an automatic one.
+     */
+    private suspend fun uploadToServers(file: UniFile, isAutoBackup: Boolean) {
+        val uploadManual = inputData.getBoolean(UPLOAD_TO_SERVER_KEY, false)
+        Injekt.get<SyncServers>().configured()
+            .filter { it.canUploadBackups && if (isAutoBackup) it.settings.autoUploadBackups().get() else uploadManual }
+            .forEach { server ->
+                try {
+                    server.uploadBackup(file, file.name ?: "karasu.tachibk")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.e(e) { "Unable to upload the backup to ${server.kind.displayName}" }
+                    if (!isAutoBackup) {
+                        val reason = e.message ?: e::class.simpleName.orEmpty()
+                        notifier.showBackupError(context.getString(MR.strings.suwayomi_backup_upload_failed, reason))
+                    }
+                }
+            }
     }
 
     private fun getAutomaticBackupLocation(): Uri? {
@@ -133,11 +147,12 @@ class BackupCreatorJob(private val context: Context, workerParams: WorkerParamet
             }
         }
 
-        fun startNow(context: Context, uri: Uri, options: BackupOptions) {
+        fun startNow(context: Context, uri: Uri, options: BackupOptions, uploadToServer: Boolean = false) {
             val inputData = workDataOf(
                 IS_AUTO_BACKUP_KEY to false,
                 LOCATION_URI_KEY to uri.toString(),
                 BACKUP_FLAGS_KEY to options.asBooleanArray(),
+                UPLOAD_TO_SERVER_KEY to uploadToServer,
             )
             val request = OneTimeWorkRequestBuilder<BackupCreatorJob>()
                 .addTag(TAG_MANUAL)
@@ -154,3 +169,4 @@ private const val TAG_MANUAL = "$TAG_AUTO:manual"
 private const val IS_AUTO_BACKUP_KEY = "is_auto_backup" // Boolean
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val BACKUP_FLAGS_KEY = "backup_flags" // Int
+private const val UPLOAD_TO_SERVER_KEY = "upload_to_server" // Boolean

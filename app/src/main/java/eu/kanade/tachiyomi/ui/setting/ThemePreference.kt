@@ -35,6 +35,7 @@ import eu.kanade.tachiyomi.util.system.Themes
 import eu.kanade.tachiyomi.util.system.appDelegateNightMode
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
+import eu.kanade.tachiyomi.util.view.isInkStyle
 import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.view.setText
 import uy.kohesive.injekt.injectLazy
@@ -237,8 +238,21 @@ class ThemePreference @JvmOverloads constructor(context: Context, attrs: Attribu
                     } else {
                         !item.isDarkTheme
                     }
-                    binding.themeSelected.alpha = if (themeMatchesApp) 1f else 0.5f
-                    binding.checkbox.alpha = if (themeMatchesApp) 1f else 0.5f
+                    if (context.isInkStyle()) {
+                        // Sumi: a half-faded red check reads as washed-out pink on paper. Every
+                        // chosen theme gets the same solid red seal, here and in onboarding.
+                        binding.themeSelected.alpha = 1f
+                        binding.checkbox.alpha = 1f
+                        binding.checkbox.imageTintList =
+                            ColorStateList.valueOf(context.getResourceColor(R.attr.colorSecondary))
+                        // The ring and the tick are the disc behind the icon, tinted onSecondary:
+                        // that is near black on the paper themes (Washi), white on the dark ones.
+                        // The seal is always red with a white ring and tick, as in onboarding.
+                        binding.checkbox.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.WHITE)
+                    } else {
+                        binding.themeSelected.alpha = if (themeMatchesApp) 1f else 0.5f
+                        binding.checkbox.alpha = if (themeMatchesApp) 1f else 0.5f
+                    }
                 }
                 val configuration = Configuration(context.resources.configuration)
                 configuration.uiMode = if (item.isDarkTheme) UI_MODE_NIGHT_YES else UI_MODE_NIGHT_NO
@@ -253,6 +267,8 @@ class ThemePreference @JvmOverloads constructor(context: Context, attrs: Attribu
                 val bottomBar = themeContext.getResourceColor(R.attr.colorPrimaryVariant)
                 val inactiveTab = themeContext.getResourceColor(R.attr.tabBarIconInactive)
                 val activeTab = themeContext.getResourceColor(R.attr.tabBarIconColor)
+                // The preview's colours stay inside the card's round corners.
+                binding.themeCardView.clipToOutline = true
                 binding.themeToolbar.setBackgroundColor(appBar)
                 binding.themeAppBarText.imageTintList = ColorStateList.valueOf(appBarText)
                 binding.themeHeroImage.imageTintList = ColorStateList.valueOf(primaryText)

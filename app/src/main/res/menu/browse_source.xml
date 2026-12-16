@@ -18,6 +18,11 @@
         app:showAsAction="ifRoom" />
 
     <item
+        android:id="@+id/action_select"
+        android:title="@string/select_manga"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_display_mode"
         android:title="@string/display_as"
         app:showAsAction="ifRoom" />
@@ -54,9 +59,10 @@
 
     <item
         android:id="@+id/action_releases_settings"
-        android:icon="@drawable/ic_settings_24dp"
+        android:icon="@drawable/ic_outline_settings_24dp"
         android:title="@string/releases_settings"
-        app:showAsAction="never" />
+        app:iconTint="?colorOnSurface"
+        app:showAsAction="ifRoom" />
 
     <item
         android:id="@+id/action_recommendation_settings"
@@ -66,7 +72,7 @@
 
     <item
         android:id="@+id/action_local_source_help"
-        android:icon="@drawable/ic_help_24dp"
+        android:icon="@drawable/ic_help_outline_24dp"
         android:title="@string/local_source_help_guide"
         app:showAsAction="ifRoom" />
 
