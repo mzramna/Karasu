@@ -59,8 +59,11 @@ class MangaBackupRestorerSyncTest {
             upsertHistory = mockk(relaxed = true),
             getTrack = mockk(relaxed = true),
             insertTrack = mockk(relaxed = true),
+            getExcludedScanlators = mockk(relaxed = true),
             mergedSources = mockk(relaxed = true),
             extrasStore = mockk(relaxed = true),
+            mangaNotes = mockk(relaxed = true),
+            pageBookmarks = mockk(relaxed = true),
         )
 
         val errors = mutableListOf<Throwable>()
