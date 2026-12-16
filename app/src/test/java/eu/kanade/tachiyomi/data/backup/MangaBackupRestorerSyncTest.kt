@@ -19,6 +19,7 @@ import karasu.domain.chapter.ChapterRepository
 import karasu.domain.chapter.interactor.GetChapter
 import karasu.domain.chapter.interactor.UpdateChapter
 import karasu.domain.manga.interactor.GetManga
+import karasu.domain.manga.interactor.SetExcludedScanlators
 import karasu.domain.operations.OperationLog
 import karasu.domain.sync.InMemoryPreferenceStore
 import kotlinx.coroutines.runBlocking
@@ -40,9 +41,14 @@ class MangaBackupRestorerSyncTest {
         coEvery { getChapter.awaitAllRaw(1L, any()) } returns listOf(
             Chapter.create().apply { id = 10; url = "/c1"; name = "c1" },
         )
-        // the app's manga model asks Injekt for the custom titles
+        // the app's manga model asks Injekt for the custom titles, and the scanlator filter is restored through it too
         startKoin {
-            modules(module { single<CustomMangaManager> { mockk { every { getManga(any()) } returns null } } })
+            modules(
+                module {
+                    single<CustomMangaManager> { mockk { every { getManga(any()) } returns null } }
+                    single<SetExcludedScanlators> { mockk(relaxed = true) }
+                },
+            )
         }
         val restorer = MangaBackupRestorer(
             customMangaManager = mockk(relaxed = true),
