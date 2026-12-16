@@ -25,7 +25,7 @@ class ServerTransportTest {
     )
 
     private fun get(t: ServerTransport) = runBlocking {
-        t.execute { Request.Builder().url(it.endpoint("health")).build() }
+        t.execute { Request.Builder().url(it.graphqlEndpoint()).build() }
     }
 
     private fun ServerResponse.status(): Int = response.use { it.code }
@@ -128,13 +128,12 @@ class ServerTransportTest {
     }
 
     @Test
-    fun `endpoints keep the subpath and encode a backup name as one segment`() {
+    fun `endpoints built from a parsed base keep the subpath`() {
         val base = ServerTransport.parseBase("https://example.com/suwayomi")!!
-        assertEquals("https://example.com/suwayomi/api/v1/karasu/health", base.endpoint("health").toString())
-        assertEquals(
-            "https://example.com/suwayomi/api/v1/karasu/backups/a%20b%2Fc.tachibk/download",
-            base.endpoint(listOf("backups", "a b/c.tachibk", "download")).toString(),
-        )
         assertEquals("https://example.com/suwayomi/api/graphql", base.graphqlEndpoint().toString())
+        assertEquals(
+            "https://example.com/suwayomi/api/v1/chapter/7/download",
+            base.resolvePath("/api/v1/chapter/7/download").toString(),
+        )
     }
 }
