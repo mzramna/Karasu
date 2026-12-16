@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.setting.controllers
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceScreen
 import co.touchlab.kermit.Logger
 import eu.kanade.tachiyomi.data.sync.ServerSyncJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -84,9 +85,9 @@ internal fun PreferenceGroup.testConnectionPreference(controller: SettingsLegacy
 /**
  * The library sync: when it runs, what it may remove, downloads from the server, the extensions the server has and
  * this device lacks, and "Sync now" with the result of the last run. [onScheduleChanged] lets a screen re-register
- * another job that shares the interval (Yatagarasu's shelf).
+ * another job that shares the interval (Yatagarasu's shelf). It adds its own categories, so it is called on the screen.
  */
-internal fun PreferenceGroup.librarySyncPreferences(
+internal fun PreferenceScreen.librarySyncPreferences(
     controller: SettingsLegacyController,
     server: SyncServer,
     onScheduleChanged: (Context) -> Unit = {},
